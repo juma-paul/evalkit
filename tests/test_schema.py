@@ -431,3 +431,13 @@ def test_score_rejects_non_boolean_passed(passed):
 def test_score_rejects_invalid_reason(reason, error):
     with pytest.raises(error, match="reason"):
         Score(grader="exact", value=0.0, passed=False, reason=reason)
+
+
+def test_case_rejects_options_for_unselected_grader():
+    with pytest.raises(ValidationError, match="unselected"):
+        Case(
+            id="cap-1",
+            input={},
+            graders=["text_match"],
+            grader_options={"text_macth": {"ignore_case": True}},
+        )

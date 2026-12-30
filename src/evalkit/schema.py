@@ -1,8 +1,15 @@
 from dataclasses import dataclass
 from math import inf
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from evalkit.utils import normalize_grader_name
 
@@ -24,6 +31,7 @@ class Case(BaseModel):
     id: str
     input: dict[str, object]
     graders: list[GraderName] = Field(min_length=1)
+    grader_options: dict[str, dict[str, object]] = Field(default_factory=dict)
     expected: dict[str, object] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
     rubric: str | None = None
@@ -44,6 +52,13 @@ class Case(BaseModel):
         if len(names) != len(set(names)):
             raise ValueError("duplicate grader names")
         return names
+
+    @model_validator(mode="after")
+    def validate_grader_options(self) -> Self:
+        unused = self.grader_options.keys() - set(self.graders)
+        if unused:
+            raise ValueError(f"Options for unselected graders: {sorted(unused)}")
+        return self
 
 
 @dataclass
