@@ -1,0 +1,52 @@
+import pytest
+
+from evalkit import sut
+from evalkit.graders import text_match
+from evalkit.schema import Case, Output
+
+
+def test_run_sut_passes_only_case_input():
+    prompt = "What is the capital of South Sudan?"
+    case = Case(
+        id="cap-1",
+        input={"prompt": prompt},
+        graders=["text_match"],
+        expected={"text": "Juba"},
+        grader_options={"text_match": {"ignore_case": True}},
+    )
+    calls = []
+
+    def fake_sut(payload):
+        calls.append(payload.copy())
+        return "Juba"
+
+    output = sut.run_sut(case, fake_sut)
+
+    assert calls == [{"prompt": prompt}]
+    assert output == Output(text="Juba")
+
+
+@pytest.mark.parametrize("payload", [{}, {"prompt": 42}, {"prompt": " "}])
+def test_invalid_prompt_prevents_call(payload):
+    case = Case(id="bad", input=payload, graders=["text_match"])
+
+    def should_not_run(data):
+        pytest.fail("The system was called")
+
+    with pytest.raises(ValueError, match="prompt"):
+        sut.run_sut(case, should_not_run)
+
+
+def test_wrong_invoice_route_gets_a_failing_score():
+    case = Case(
+        id="inv-17",
+        input={"document": "duplicate.pdf"},
+        graders=["text_match"],
+        expected={"text": "HOLD"},
+    )
+
+    def fake_router(payload):
+        return "PAY"
+
+    output = sut.run_sut(case, fake_router, required_text="document")
+    assert text_match(case, output).passed is False
