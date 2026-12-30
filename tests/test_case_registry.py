@@ -1,10 +1,10 @@
 import pytest
 
-from evalkit.graders import build_default_registry, exact
+from evalkit.graders import build_default_registry, text_match
 from evalkit.registry import GraderRegistry
 from evalkit.schema import Case, Output
 
-SPELLINGS = ["exact", "EXACT", " exact "]
+SPELLINGS = ["text_match", "TEXT_MATCH", " text_match "]
 
 
 @pytest.mark.parametrize("registered", SPELLINGS)
@@ -12,12 +12,12 @@ SPELLINGS = ["exact", "EXACT", " exact "]
 def test_case_and_registry_agree_on_grader_names(registered, requested):
 
     registry = GraderRegistry()
-    registry.register(registered, exact)
+    registry.register(registered, text_match)
     case = Case(id="cap-1", input={}, graders=[requested])
 
-    assert case.graders == ["exact"]
-    assert registry.resolve(case.graders[0]) is exact
-    assert registry.resolve(requested) is exact
+    assert case.graders == ["text_match"]
+    assert registry.resolve(case.graders[0]) is text_match
+    assert registry.resolve(requested) is text_match
 
 
 def test_case_can_describe_a_grader_before_registration():
@@ -29,10 +29,12 @@ def test_case_can_describe_a_grader_before_registration():
 
 
 @pytest.mark.parametrize("text, passed", [("Juba", True), ("Khartoum", False)])
-def test_default_registry_runs_exact(text, passed):
-    case = Case(id="cap-1", input={}, graders=[" EXACT "], expected={"text": "Juba"})
+def test_default_registry_runs_text_match(text, passed):
+    case = Case(
+        id="cap-1", input={}, graders=[" TEXT_MATCH "], expected={"text": "Juba"}
+    )
     registry = build_default_registry()
     grade = registry.resolve(case.graders[0])
 
-    assert grade is exact
+    assert grade is text_match
     assert grade(case, Output(text=text)).passed is passed
