@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from evalkit.schema import Case, Output
+from evalkit.schema import Case, Output, Score
 
 
 def test_case_stores_fields():
@@ -390,3 +390,44 @@ def test_output_accepts_zero_measurements():
     output = Output(text="Juba", latency_ms=0, cost_usd=0, tokens=0)
 
     assert output.latency_ms == output.cost_usd == output.tokens == 0
+
+
+def test_score_stores_grader_verdict():
+    score = Score(grader="json_f1", value=0.8, passed=False, reason="Below 0.9")
+
+    assert score.grader == "json_f1"
+    assert score.value == 0.8
+    assert score.passed is False
+    assert score.reason == "Below 0.9"
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), True, "1"])
+def test_score_rejects_invalid_values(value):
+    with pytest.raises(ValueError, match="value"):
+        Score(grader="exact", value=value, passed=False, reason="Mismatch")
+
+
+def test_score_normalizes_grader():
+    score = Score(grader=" Exact ", value=1.0, passed=True, reason="Match")
+
+    assert score.grader == "exact"
+
+
+@pytest.mark.parametrize("grader, error", [("  ", ValueError), (None, TypeError)])
+def test_score_rejects_invalid_grader(grader, error):
+    with pytest.raises(error, match="Grader name"):
+        Score(grader=grader, value=1.0, passed=True, reason="Match")
+
+
+@pytest.mark.parametrize("passed", [0, 1, "false", None])
+def test_score_rejects_non_boolean_passed(passed):
+    with pytest.raises(TypeError, match="passed"):
+        Score(grader="exact", value=0.0, passed=passed, reason="Mismatch")
+
+
+@pytest.mark.parametrize(
+    "reason, error", [("", ValueError), ("  ", ValueError), (None, TypeError)]
+)
+def test_score_rejects_invalid_reason(reason, error):
+    with pytest.raises(error, match="reason"):
+        Score(grader="exact", value=0.0, passed=False, reason=reason)

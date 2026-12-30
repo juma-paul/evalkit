@@ -80,3 +80,26 @@ class Output:
         tokens = self.tokens
         if tokens is not None and (type(tokens) is not int or tokens < 0):
             raise ValueError("tokens must be a nonnegative integer")
+
+
+@dataclass
+class Score:
+    grader: str
+    value: float
+    passed: bool
+    reason: str
+
+    def __post_init__(self) -> None:
+        if type(self.value) not in (int, float) or not 0 <= self.value <= 1:
+            raise ValueError("value must be between 0 and 1")
+
+        self.grader = normalize_grader_name(self.grader)
+
+        if not isinstance(self.passed, bool):
+            raise TypeError("passed must be a boolean")
+
+        if not isinstance(self.reason, str):
+            raise TypeError("reason must be a string")
+
+        if not self.reason.strip():
+            raise ValueError("reason cannot be blank")
