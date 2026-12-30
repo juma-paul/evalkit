@@ -1,7 +1,7 @@
 import pytest
 
-from evalkit.runner import run_batch
-from evalkit.schema import Case, Output
+from evalkit.runner import evaluate, run_batch
+from evalkit.schema import Case, Output, Score
 
 
 def test_bad_second_case_prevents_all_calls():
@@ -77,3 +77,38 @@ def test_valid_batch_calls_each_case_once():
 def test_empty_batch_is_invalid():
     with pytest.raises(ValueError, match="empty"):
         run_batch([], lambda payload: "Juba")
+
+
+def test_evaluate_grades_and_saves_one_case():
+    case = Case(
+        id="cap-1",
+        input={"prompt": "Capital of South Sudan?"},
+        graders=["text_match"],
+        expected={"text": "Juba"},
+        grader_options={"text_match": {"ignore_case": True}},
+        tags=["critical"],
+    )
+    calls = []
+
+    def answer(payload):
+        calls.append(payload.copy())
+        return "juba"
+
+    run = evaluate(
+        [case],
+        answer,
+        run_id="baseline",
+        dataset_fingerprint="test-dataset",
+        policy_version="v1",
+    )
+
+    assert calls == [{"prompt": "Capital of South Sudan?"}]
+    assert list(run.results) == ["cap-1"]
+
+    result = run.results["cap-1"]
+    assert result.output == Output(text="juba")
+    assert result.tags == ["critical"]
+    assert result.task_scores == [Score("text_match", 1.0, True, "Text matched")]
+    assert result.task_success is True
+    assert result.operational_compliance is None
+    assert result.overall_passed is True
