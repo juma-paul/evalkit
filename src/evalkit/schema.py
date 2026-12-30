@@ -15,6 +15,8 @@ class Case(BaseModel):
     id: str
     input: dict[str, object]
     graders: list[GraderName] = Field(min_length=1)
+    expected: dict[str, object] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
 
     @field_validator("id")
     @classmethod

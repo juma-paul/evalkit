@@ -224,3 +224,26 @@ def test_case_requires_id_and_input(field):
     error = exc.value.errors()[0]
     assert error["loc"] == (field,)
     assert error["type"] == "missing"
+
+
+def test_case_has_default_expected():
+    case = Case(id="cap-1", input={}, graders=["exact"])
+
+    assert case.expected == {}
+
+
+def test_case_has_default_tags():
+    case = Case(id="cap-1", input={}, graders=["exact"])
+
+    assert case.tags == []
+
+
+def test_case_defaults_are_independent():
+    first = Case(id="cap-1", input={}, graders=["exact"])
+    second = Case(id="cap-2", input={}, graders=["exact"])
+
+    first.expected["text"] = "Juba"
+    first.tags.append("critical")
+
+    assert second.expected == {}
+    assert second.tags == []
