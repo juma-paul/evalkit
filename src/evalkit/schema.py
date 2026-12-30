@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from math import inf
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
@@ -42,3 +44,39 @@ class Case(BaseModel):
         if len(names) != len(set(names)):
             raise ValueError("duplicate grader names")
         return names
+
+
+@dataclass
+class Output:
+    text: str | None = None
+    latency_ms: float | None = None
+    tokens: int | None = None
+    cost_usd: float | None = None
+    error: str | None = None
+    fields: dict[str, object] | None = None
+    tool_calls: list[dict[str, object]] | None = None
+    trace_id: str | None = None
+
+    def __post_init__(self) -> None:
+        has_response = self.text is not None or self.fields is not None
+        has_error = self.error is not None
+
+        if has_response == has_error:
+            raise ValueError("Provide either a response or an error")
+
+        if self.error is not None and not self.error.strip():
+            raise ValueError("error cannot be blank")
+
+        self._validate_measurements()
+
+    def _validate_measurements(self) -> None:
+        measurements = {"latency_ms": self.latency_ms, "cost_usd": self.cost_usd}
+        for name, value in measurements.items():
+            if value is None:
+                continue
+            if type(value) not in (int, float) or not 0 <= value < inf:
+                raise ValueError(f"{name} must be finite and nonnegative")
+
+        tokens = self.tokens
+        if tokens is not None and (type(tokens) is not int or tokens < 0):
+            raise ValueError("tokens must be a nonnegative integer")
