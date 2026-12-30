@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import inf
 from typing import Annotated, Self
 
@@ -118,3 +118,43 @@ class Score:
 
         if not self.reason.strip():
             raise ValueError("reason cannot be blank")
+
+
+def _verdict(scores: list[Score]) -> bool | None:
+    return all(score.passed for score in scores) if scores else None
+
+
+@dataclass
+class Result:
+    case_id: str
+    output: Output
+    task_scores: list[Score] = field(default_factory=list)
+    operational_scores: list[Score] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+
+    @property
+    def task_success(self) -> bool | None:
+        return _verdict(self.task_scores)
+
+    @property
+    def operational_compliance(self) -> bool | None:
+        return _verdict(self.operational_scores)
+
+    @property
+    def overall_passed(self) -> bool | None:
+        if self.output.error is not None:
+            return False
+        return _verdict(self.task_scores + self.operational_scores)
+
+
+@dataclass
+class Run:
+    run_id: str
+    dataset_fingerprint: str
+    policy_version: str
+    results: dict[str, Result] = field(default_factory=dict)
+
+    def add_result(self, result: Result) -> None:
+        if result.case_id in self.results:
+            raise ValueError(f"Duplicate case ID: {result.case_id}")
+        self.results[result.case_id] = result
