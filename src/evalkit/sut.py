@@ -17,7 +17,10 @@ def run_sut(
 ) -> Output:
     validate_input(case, required_text=required_text)
 
-    text = system(case.input)
+    try:
+        text = system(case.input)
+    except Exception as exc:  # noqa: BLE001 - Isolate each system call
+        return Output(error=type(exc).__name__)
     if not isinstance(text, str):
         raise TypeError("system must return a string")
 

@@ -112,3 +112,34 @@ def test_evaluate_grades_and_saves_one_case():
     assert result.task_success is True
     assert result.operational_compliance is None
     assert result.overall_passed is True
+
+
+def test_evaluate_continues_after_timeout():
+    cases = [
+        Case(
+            id=ref,
+            input={"document": doc},
+            graders=["text_match"],
+            expected={"text": "PAY"},
+        )
+        for ref, doc in [("inv-1", "slow.pdf"), ("inv-2", "fast.pdf")]
+    ]
+
+    def router(payload):
+        if payload["document"] == "slow.pdf":
+            raise TimeoutError("Invoice router timed out")
+        return "PAY"
+
+    run = evaluate(
+        cases,
+        router,
+        run_id="timeout-test",
+        dataset_fingerprint="invoices",
+        policy_version="v1",
+        required_text="document",
+    )
+
+    assert set(run.results) == {"inv-1", "inv-2"}
+    assert run.results["inv-1"].output.error is not None
+    assert run.results["inv-1"].overall_passed is False
+    assert run.results["inv-2"].overall_passed is True
