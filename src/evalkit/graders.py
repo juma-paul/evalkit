@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 from evalkit.registry import GraderRegistry
@@ -41,7 +43,39 @@ def text_match(case: Case, output: Output) -> Score:
     )
 
 
+class ContainsOptions(TextMatchOptions):
+    mode: Literal["require", "forbid"] = "require"
+
+
+def contains(case: Case, output: Output) -> Score:
+    options = ContainsOptions.model_validate(case.grader_options.get("contains", {}))
+    expected = options.normalize(_expected_text(case, "contains"))
+    if not expected.strip():
+        raise ValueError("contains requires nonblank expected.text")
+
+    if output.text is None:
+        return Score(
+            grader="contains", value=0.0, passed=False, reason="No text to check"
+        )
+
+    found = expected in options.normalize(output.text)
+    if options.mode == "forbid":
+        passed = not found
+        reason = "Forbidden substring found" if found else "Forbidden substring absent"
+    else:
+        passed = found
+        reason = "Substring found" if found else "Substring missing"
+
+    return Score(
+        grader="contains",
+        value=1.0 if passed else 0.0,
+        passed=passed,
+        reason=reason,
+    )
+
+
 def build_default_registry() -> GraderRegistry:
     registry = GraderRegistry()
     registry.register("text_match", text_match)
+    registry.register("contains", contains)
     return registry
