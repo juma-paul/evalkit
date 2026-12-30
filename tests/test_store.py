@@ -1,7 +1,10 @@
+from unittest.mock import Mock
 from uuid import uuid7
 
 from evalkit import store
-from evalkit.schema import Output, Result, Run, Score
+from evalkit.report import compare_runs
+from evalkit.runner import evaluate
+from evalkit.schema import Case, Output, Result, Run, Score
 
 
 def test_save_and_load_run(tmp_path):
@@ -39,3 +42,43 @@ def test_open_db_creates_tables(tmp_path):
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 
     assert db_path.is_file()
+
+
+def test_compare_saved_runs_without_new_calls(tmp_path):
+    db_path = tmp_path / "evalkit.db"
+    case = Case(
+        id="inv-17",
+        input={"document": "duplicate.pdf"},
+        graders=["text_match"],
+        expected={"text": "HOLD"},
+        tags=["critical"],
+    )
+
+    def run(router):
+        return evaluate(
+            [case],
+            router,
+            run_id=str(uuid7()),
+            dataset_fingerprint="invoices",
+            policy_version="v1",
+            required_text="document",
+        )
+
+    old_router = Mock(return_value="HOLD")
+    new_router = Mock(return_value="PAY")
+    baseline = run(old_router)
+    candidate = run(new_router)
+    original_diff = compare_runs(baseline, candidate)
+
+    store.save_run(db_path, baseline)
+    store.save_run(db_path, candidate)
+
+    saved_diff = compare_runs(
+        store.load_run(db_path, baseline.run_id),
+        store.load_run(db_path, candidate.run_id),
+    )
+
+    assert saved_diff == original_diff
+    assert saved_diff.regressions == ["inv-17"]
+    old_router.assert_called_once_with(case.input)
+    new_router.assert_called_once_with(case.input)
