@@ -1,9 +1,7 @@
-from collections.abc import Callable
-
 from evalkit.graders import build_default_registry
 from evalkit.registry import GraderRegistry
 from evalkit.schema import Case, Output, Result, Run
-from evalkit.sut import run_sut, validate_input
+from evalkit.sut import System, run_sut, validate_input
 
 
 def validate_cases(
@@ -27,7 +25,7 @@ def validate_cases(
 
 def run_batch(
     cases: list[Case],
-    system: Callable[[dict[str, object]], str],
+    system: System,
     *,
     required_text: str = "prompt",
     registry: GraderRegistry | None = None,
@@ -44,7 +42,7 @@ def run_batch(
 
 def evaluate(
     cases: list[Case],
-    system: Callable[[dict[str, object]], str],
+    system: System,
     *,
     run_id: str,
     dataset_fingerprint: str,

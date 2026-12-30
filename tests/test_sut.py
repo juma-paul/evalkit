@@ -2,7 +2,7 @@ import pytest
 
 from evalkit import sut
 from evalkit.graders import text_match
-from evalkit.schema import Case
+from evalkit.schema import Case, Output
 
 
 def test_run_sut_passes_only_case_input():
@@ -75,3 +75,27 @@ def test_run_sut_measures_latency(monkeypatch, times_out):
 
     assert output.error == ("TimeoutError" if times_out else None)
     assert output.latency_ms == 125.0
+
+
+@pytest.mark.parametrize(
+    "tokens, cost_usd",
+    [(120, 0.003), (0, 0.0), (120, None)],
+    ids=["paid", "free", "cost-unknown"],
+)
+def test_run_sut_preserves_usage(tokens, cost_usd):
+    case = Case(
+        id="inv-1",
+        input={"document": "invoice.pdf"},
+        graders=["text_match"],
+        expected={"text": "PAY"},
+    )
+
+    def router(payload):
+        return Output(text="PAY", tokens=tokens, cost_usd=cost_usd)
+
+    output = sut.run_sut(case, router, required_text="document")
+
+    assert output.text == "PAY"
+    assert output.tokens == tokens
+    assert output.cost_usd == cost_usd
+    assert output.latency_ms is not None

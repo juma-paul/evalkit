@@ -1,7 +1,10 @@
 from collections.abc import Callable
+from dataclasses import replace
 from time import perf_counter
 
 from evalkit.schema import Case, Output
+
+type System = Callable[[dict[str, object]], str | Output]
 
 
 def validate_input(case: Case, *, required_text: str = "prompt") -> None:
@@ -12,23 +15,24 @@ def validate_input(case: Case, *, required_text: str = "prompt") -> None:
 
 def run_sut(
     case: Case,
-    system: Callable[[dict[str, object]], str],
+    system: System,
     *,
     required_text: str = "prompt",
 ) -> Output:
     validate_input(case, required_text=required_text)
 
-    error = None
     start = perf_counter()
     try:
-        text = system(case.input)
+        response = system(case.input)
     except Exception as exc:  # noqa: BLE001 - Isolate each system call
-        text = None
-        error = type(exc).__name__
+        response = Output(error=type(exc).__name__)
 
     latency_ms = (perf_counter() - start) * 1_000
 
-    if error is None and not isinstance(text, str):
-        raise TypeError("system must return a string")
+    if isinstance(response, str):
+        return Output(text=response, latency_ms=latency_ms)
 
-    return Output(text=text, error=error, latency_ms=latency_ms)
+    if isinstance(response, Output):
+        return replace(response, latency_ms=latency_ms)
+
+    raise TypeError("system must return str or Output")
