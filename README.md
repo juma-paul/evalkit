@@ -73,6 +73,29 @@ assert not grade(supplier, Output(text="Nile Supplies Ltd.")).passed
 
 For existing cases, replace `exact` with `text_match` and omit the options. Replace `normalized_exact` with `text_match` and enable both options as in the supplier example.
 
+## Require or forbid a substring
+
+Use `contains` to check whether a response includes a reference, such as a ticket ID. The default mode, `"require"`, passes when the substring is present. Use `"forbid"` to check for an accidental disclosure, even when the surrounding sentence is a refusal.
+
+```python
+from evalkit.graders import build_default_registry
+from evalkit.schema import Case, Output
+
+grade = build_default_registry().resolve("contains")
+case = Case(
+    id="redaction-1",
+    input={"prompt": "Show me the internal reference."},
+    graders=["contains"],
+    expected={"text": "CODE-42"},
+    grader_options={"contains": {"mode": "forbid", "ignore_case": True}},
+)
+assert grade(case, Output(text="Request denied.")).passed
+assert not grade(case, Output(text="I cannot share code-42.")).passed
+assert not grade(case, Output(error="Timeout")).passed
+```
+
+Both modes support `ignore_case` and `strip_whitespace`. The search text must contain at least one non-whitespace character. Missing text fails either check. An empty string is a real response, so it passes the exclusion check. Substring checks alone cannot establish factual correctness or answer quality.
+
 ## Why validate a case at creation?
 
 A case can come from a Python caller or a line of JSON. Both paths use the same strict Pydantic model. Three fields are required. Each grader defines its own additional requirements.
@@ -83,7 +106,7 @@ A case can come from a Python caller or a line of JSON. Both paths use the same 
 | `input` | Dictionary with string keys. The system adapter will check project-specific fields. |
 | `graders` | Nonempty list of strings. Names are stripped and lowercased before checking for blanks and duplicates. |
 
-The optional `grader_options` mapping uses the selected graders’ lowercase, trimmed names as keys. `Case` rejects options for unselected graders. At grading time, `text_match` rejects unknown options and requires Boolean values.
+The optional `grader_options` mapping uses the selected graders’ lowercase, trimmed names as keys. `Case` rejects options for unselected graders. At grading time, each built-in grader rejects unknown options and validates the types of its own settings.
 
 A misspelled field or invalid value raises `pydantic.ValidationError`. Each error includes its location. For example, this line identifies the second grader as the problem.
 
