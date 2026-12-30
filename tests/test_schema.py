@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from evalkit.schema import Case
 
@@ -15,27 +16,39 @@ def test_case_stores_fields():
 
 
 def test_case_requires_graders():
-    with pytest.raises(TypeError, match="graders"):
+    with pytest.raises(ValidationError) as exc:
         Case(id="cap-1", input={"prompt": "What is the capital of South Sudan?"})
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("graders",)
+    assert error["type"] == "missing"
 
 
 def test_case_rejects_empty_graders():
-    with pytest.raises(ValueError, match="graders"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id="cap-1",
             input={"prompt": "What is the capital of South Sudan?"},
             graders=[],
         )
 
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("graders",)
+    assert error["type"] == "too_short"
+
 
 @pytest.mark.parametrize("invalid_graders", ["exact", 123, None, False, {}, (), ""])
 def test_case_rejects_non_list_graders(invalid_graders):
-    with pytest.raises(TypeError, match="graders"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id="cap-1",
             input={"prompt": "What is the capital of South Sudan?"},
             graders=invalid_graders,
         )
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("graders",)
+    assert error["type"] == "list_type"
 
 
 @pytest.mark.parametrize(
@@ -49,12 +62,16 @@ def test_case_rejects_non_list_graders(invalid_graders):
     ],
 )
 def test_case_rejects_non_string_graders(non_string_graders):
-    with pytest.raises(TypeError, match="graders"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id="cap-1",
             input={"prompt": "What is the capital of South Sudan?"},
             graders=non_string_graders,
         )
+
+    error = exc.value.errors()[0]
+    assert error["loc"][0] == "graders"
+    assert error["type"] == "string_type"
 
 
 @pytest.mark.parametrize(
@@ -69,12 +86,17 @@ def test_case_rejects_non_string_graders(non_string_graders):
     ],
 )
 def test_case_rejects_blank_grader_names(blank_names):
-    with pytest.raises(ValueError, match="graders"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id="cap-1",
             input={"prompt": "What is the capital of South Sudan?"},
             graders=blank_names,
         )
+
+    error = exc.value.errors()[0]
+    assert error["loc"][0] == "graders"
+    assert error["type"] == "value_error"
+    assert "blank" in error["msg"]
 
 
 @pytest.mark.parametrize(
@@ -90,12 +112,17 @@ def test_case_rejects_blank_grader_names(blank_names):
     ],
 )
 def test_case_rejects_duplicate_graders(duplicate_graders):
-    with pytest.raises(ValueError, match="duplicate"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id="cap-1",
             input={"prompt": "What is the capital of South Sudan?"},
             graders=duplicate_graders,
         )
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("graders",)
+    assert error["type"] == "value_error"
+    assert "duplicate" in error["msg"]
 
 
 def test_case_normalizes_grader_names():
@@ -110,31 +137,90 @@ def test_case_normalizes_grader_names():
 
 @pytest.mark.parametrize("invalid_id", [None, 123])
 def test_case_rejects_non_string_id(invalid_id):
-    with pytest.raises(TypeError, match="id"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id=invalid_id,
             input={"prompt": "What is the capital of South Sudan?"},
             graders=["exact"],
         )
 
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("id",)
+    assert error["type"] == "string_type"
+
 
 @pytest.mark.parametrize("blank_id", ["", "   "])
 def test_case_rejects_blank_id(blank_id):
-    with pytest.raises(ValueError, match="id"):
+    with pytest.raises(ValidationError) as exc:
         Case(
             id=blank_id,
             input={"prompt": "What is the capital of South Sudan?"},
             graders=["exact"],
         )
 
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("id",)
+    assert error["type"] == "value_error"
+    assert "blank" in error["msg"]
 
-@pytest.mark.parametrize("invalid_input", [None, "prompt", [], {1: "value"}])
+
+@pytest.mark.parametrize("invalid_input", [None, "prompt", []])
 def test_case_rejects_invalid_input(invalid_input):
-    with pytest.raises(TypeError, match="input"):
+    with pytest.raises(ValidationError) as exc:
         Case(id="cap-1", input=invalid_input, graders=["exact"])
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("input",)
+    assert error["type"] == "dict_type"
 
 
 @pytest.mark.parametrize("valid_input", [{}, {"amount": 500}])
 def test_case_accepts_valid_input(valid_input):
     case = Case(id="cap-1", input=valid_input, graders=["exact"])
     assert case.input == valid_input
+
+
+def test_case_rejects_non_string_input_key():
+    with pytest.raises(ValidationError) as exc:
+        Case(id="cap-1", input={1: "value"}, graders=["exact"])
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == ("input", 1, "[key]")
+    assert error["type"] == "string_type"
+
+
+def test_json_preserves_case_id_and_input_when_normalizing_graders():
+    case = Case.model_validate_json(
+        '{"id":"Cap-A","input":{"prompt":"  Juba  "},"graders":[" EXACT "]}'
+    )
+    assert case.id == "Cap-A"
+    assert case.input == {"prompt": "  Juba  "}
+    assert case.graders == ["exact"]
+    assert Case.model_validate_json(case.model_dump_json()) == case
+
+
+def test_json_reports_all_invalid_fields_and_the_grader_index():
+    with pytest.raises(ValidationError) as exc:
+        Case.model_validate_json(
+            '{"id":"  ","input":[],"graders":["exact",42],"graedrs":[]}'
+        )
+
+    assert {e["loc"]: e["type"] for e in exc.value.errors()} == {
+        ("id",): "value_error",
+        ("input",): "dict_type",
+        ("graders", 1): "string_type",
+        ("graedrs",): "extra_forbidden",
+    }
+
+
+@pytest.mark.parametrize("field", ["id", "input"])
+def test_case_requires_id_and_input(field):
+    data = {"id": "cap-1", "input": {}, "graders": ["exact"]}
+    del data[field]
+
+    with pytest.raises(ValidationError) as exc:
+        Case.model_validate(data)
+
+    error = exc.value.errors()[0]
+    assert error["loc"] == (field,)
+    assert error["type"] == "missing"

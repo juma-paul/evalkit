@@ -1,38 +1,31 @@
-from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+from evalkit.utils import normalize_grader_name
+
+type GraderName = Annotated[str, AfterValidator(normalize_grader_name)]
 
 
-@dataclass
-class Case:
+class Case(BaseModel):
+    """One evaluation scenario. The runner resolves grader names before execution."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
     id: str
     input: dict[str, object]
-    graders: list[str]
+    graders: list[GraderName] = Field(min_length=1)
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.graders, list):
-            raise TypeError("graders should contain a list of strings!")
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("id cannot be blank")
+        return value
 
-        if not self.graders:
-            raise ValueError("graders list is empty!")
-
-        if not all(isinstance(grader, str) for grader in self.graders):
-            raise TypeError("graders contain non-string elements!")
-
-        self.graders = [grader.strip().lower() for grader in self.graders]
-
-        if not all(self.graders):
-            raise ValueError("graders contains blank name(s)!")
-
-        if len(self.graders) != len(set(self.graders)):
-            raise ValueError("graders contains duplicate entries!")
-
-        if not isinstance(self.id, str):
-            raise TypeError("'id' should be of type 'string'")
-
-        if not self.id.strip():
-            raise ValueError("id can not be blank")
-
-        if not isinstance(self.input, dict):
-            raise TypeError("input must be a dictionary")
-
-        if not all(isinstance(key, str) for key in self.input):
-            raise TypeError("input keys must be strings")
+    @field_validator("graders")
+    @classmethod
+    def validate_unique_graders(cls, names: list[str]) -> list[str]:
+        if len(names) != len(set(names)):
+            raise ValueError("duplicate grader names")
+        return names
