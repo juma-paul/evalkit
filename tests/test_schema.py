@@ -129,10 +129,10 @@ def test_case_normalizes_grader_names():
     case = Case(
         id="cap-1",
         input={"prompt": "What is the capital of South Sudan?"},
-        graders=[" EXACT ", "Contains", "  Json_F1"],
+        graders=[" EXACT ", "Contains", "  Field_Match_F1"],
     )
 
-    assert case.graders == ["exact", "contains", "json_f1"]
+    assert case.graders == ["exact", "contains", "field_match_f1"]
 
 
 @pytest.mark.parametrize("invalid_id", [None, 123])
@@ -393,9 +393,9 @@ def test_output_accepts_zero_measurements():
 
 
 def test_score_stores_grader_verdict():
-    score = Score(grader="json_f1", value=0.8, passed=False, reason="Below 0.9")
+    score = Score(grader="field_match_f1", value=0.8, passed=False, reason="Below 0.9")
 
-    assert score.grader == "json_f1"
+    assert score.grader == "field_match_f1"
     assert score.value == 0.8
     assert score.passed is False
     assert score.reason == "Below 0.9"

@@ -8,7 +8,7 @@ from evalkit.utils import normalize_grader_name
     [
         ("EXACT", "exact"),
         (" Exact ", "exact"),
-        ("json_F1", "json_f1"),
+        ("field_match_F1", "field_match_f1"),
     ],
 )
 def test_normalize_grader_name(name, expected):
