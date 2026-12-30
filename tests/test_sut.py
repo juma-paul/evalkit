@@ -2,7 +2,7 @@ import pytest
 
 from evalkit import sut
 from evalkit.graders import text_match
-from evalkit.schema import Case, Output
+from evalkit.schema import Case
 
 
 def test_run_sut_passes_only_case_input():
@@ -23,7 +23,7 @@ def test_run_sut_passes_only_case_input():
     output = sut.run_sut(case, fake_sut)
 
     assert calls == [{"prompt": prompt}]
-    assert output == Output(text="Juba")
+    assert output.text == "Juba"
 
 
 @pytest.mark.parametrize("payload", [{}, {"prompt": 42}, {"prompt": " "}])
@@ -50,3 +50,28 @@ def test_wrong_invoice_route_gets_a_failing_score():
 
     output = sut.run_sut(case, fake_router, required_text="document")
     assert text_match(case, output).passed is False
+
+
+@pytest.mark.parametrize("times_out", [False, True], ids=["success", "timeout"])
+def test_run_sut_measures_latency(monkeypatch, times_out):
+    case = Case(
+        id="inv-1",
+        input={"document": "invoice.pdf"},
+        graders=["text_match"],
+        expected={"text": "PAY"},
+    )
+
+    now = 10.0
+    monkeypatch.setattr(sut, "perf_counter", lambda: now)
+
+    def router(payload):
+        nonlocal now
+        now += 0.125
+        if times_out:
+            raise TimeoutError("Invoice router timed out")
+        return "PAY"
+
+    output = sut.run_sut(case, router, required_text="document")
+
+    assert output.error == ("TimeoutError" if times_out else None)
+    assert output.latency_ms == 125.0

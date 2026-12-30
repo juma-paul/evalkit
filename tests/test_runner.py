@@ -1,7 +1,7 @@
 import pytest
 
 from evalkit.runner import evaluate, run_batch
-from evalkit.schema import Case, Output, Score
+from evalkit.schema import Case, Score
 
 
 def test_bad_second_case_prevents_all_calls():
@@ -71,7 +71,9 @@ def test_valid_batch_calls_each_case_once():
     outputs = run_batch(cases, router, required_text="document")
 
     assert calls == [{"document": "a.pdf"}, {"document": "b.pdf"}]
-    assert outputs == {"inv-1": Output(text="HOLD"), "inv-2": Output(text="PAY")}
+    assert set(outputs) == {"inv-1", "inv-2"}
+    assert outputs["inv-1"].text == "HOLD"
+    assert outputs["inv-2"].text == "PAY"
 
 
 def test_empty_batch_is_invalid():
@@ -106,7 +108,7 @@ def test_evaluate_grades_and_saves_one_case():
     assert list(run.results) == ["cap-1"]
 
     result = run.results["cap-1"]
-    assert result.output == Output(text="juba")
+    assert result.output.text == "juba"
     assert result.tags == ["critical"]
     assert result.task_scores == [Score("text_match", 1.0, True, "Text matched")]
     assert result.task_success is True

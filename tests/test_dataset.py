@@ -90,7 +90,10 @@ def test_changed_prompt_prevents_comparison(tmp_path, valid_row):
     changed = valid_row | {"input": {"prompt": "What is the capital of South Sudan?"}}
     candidate = run("candidate", changed)
 
-    assert baseline.results == candidate.results
+    before = baseline.results["cap-1"]
+    after = candidate.results["cap-1"]
+    assert before.output.text == after.output.text == "Juba"
+    assert before.task_scores == after.task_scores
     assert baseline.dataset_fingerprint != candidate.dataset_fingerprint
 
     with pytest.raises(ValueError, match="Dataset fingerprints differ"):
