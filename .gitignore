@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+.DS_Store
+artifacts/
+*.db
+*.sqlite*
+dist/
+build/
+
+# Local learning notes and project plans
+/docs/
