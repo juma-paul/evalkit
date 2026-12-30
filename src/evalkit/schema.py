@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from math import inf
+from pathlib import Path
 from typing import Annotated, Self
 
 from pydantic import (
@@ -59,6 +60,11 @@ class Case(BaseModel):
         if unused:
             raise ValueError(f"Options for unselected graders: {sorted(unused)}")
         return self
+
+
+def load_dataset(path: str | Path) -> list[Case]:
+    with Path(path).open(encoding="utf-8") as file:
+        return [Case.model_validate_json(line) for line in file]
 
 
 @dataclass
