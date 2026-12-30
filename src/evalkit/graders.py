@@ -29,9 +29,14 @@ class TextMatchOptions(BaseModel):
         return text.casefold() if self.ignore_case else text
 
 
-def text_match(case: Case, output: Output) -> Score:
+def _prepare_text_match(case: Case) -> tuple[TextMatchOptions, str]:
     options = TextMatchOptions.model_validate(case.grader_options.get("text_match", {}))
     expected = options.normalize(_expected_text(case, "text_match"))
+    return options, expected
+
+
+def text_match(case: Case, output: Output) -> Score:
+    options, expected = _prepare_text_match(case)
     actual = output.text
     passed = actual is not None and options.normalize(actual) == expected
 
@@ -47,11 +52,16 @@ class ContainsOptions(TextMatchOptions):
     mode: Literal["require", "forbid"] = "require"
 
 
-def contains(case: Case, output: Output) -> Score:
+def _prepare_contains(case: Case) -> tuple[ContainsOptions, str]:
     options = ContainsOptions.model_validate(case.grader_options.get("contains", {}))
     expected = options.normalize(_expected_text(case, "contains"))
     if not expected.strip():
         raise ValueError("contains requires nonblank expected.text")
+    return options, expected
+
+
+def contains(case: Case, output: Output) -> Score:
+    options, expected = _prepare_contains(case)
 
     if output.text is None:
         return Score(
@@ -76,6 +86,6 @@ def contains(case: Case, output: Output) -> Score:
 
 def build_default_registry() -> GraderRegistry:
     registry = GraderRegistry()
-    registry.register("text_match", text_match)
-    registry.register("contains", contains)
+    registry.register("text_match", text_match, validate=_prepare_text_match)
+    registry.register("contains", contains, validate=_prepare_contains)
     return registry
