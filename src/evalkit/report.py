@@ -32,3 +32,22 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
             diff.improvements.append(case_id)
 
     return diff
+
+
+@dataclass
+class GateDecision:
+    critical_regressions: list[str]
+
+    @property
+    def blocked(self) -> bool:
+        return bool(self.critical_regressions)
+
+
+def check_gate(baseline: Run, candidate: Run) -> GateDecision:
+    diff = compare_runs(baseline, candidate)
+    critical_ids = [
+        case_id
+        for case_id in diff.regressions
+        if "critical" in baseline.results[case_id].tags
+    ]
+    return GateDecision(critical_regressions=critical_ids)
