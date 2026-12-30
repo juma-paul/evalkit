@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from hashlib import file_digest
 from math import inf
 from pathlib import Path
 from typing import Annotated, Self
@@ -61,6 +62,11 @@ class Case(BaseModel):
         if unused:
             raise ValueError(f"Options for unselected graders: {sorted(unused)}")
         return self
+
+
+def fingerprint_dataset(path: str | Path) -> str:
+    with Path(path).open("rb") as file:
+        return file_digest(file, "sha256").hexdigest()
 
 
 def load_dataset(path: str | Path) -> list[Case]:

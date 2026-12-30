@@ -1,8 +1,11 @@
+import hashlib
 import json
 
 import pytest
 
-from evalkit.schema import Case, load_dataset
+from evalkit.report import compare_runs
+from evalkit.runner import evaluate
+from evalkit.schema import Case, fingerprint_dataset, load_dataset
 
 
 def test_load_dataset_reads_one_case(tmp_path):
@@ -55,3 +58,40 @@ def test_load_dataset_rejects_duplicate_ids(tmp_path, valid_row):
 
     with pytest.raises(ValueError, match=r"line 2\b.*Duplicate case ID.*cap-1"):
         load_dataset(path)
+
+
+def test_dataset_fingerprint_uses_original_bytes(tmp_path, valid_row):
+    data = (json.dumps(valid_row) + "\r\n").encode("utf-8")
+    original = tmp_path / "dataset.jsonl"
+    copy = tmp_path / "copy.jsonl"
+    original.write_bytes(data)
+    copy.write_bytes(data)
+
+    expected = hashlib.sha256(data).hexdigest()
+
+    assert fingerprint_dataset(original) == expected
+    assert fingerprint_dataset(copy) == expected
+
+
+def test_changed_prompt_prevents_comparison(tmp_path, valid_row):
+    path = tmp_path / "dataset.jsonl"
+
+    def run(run_id, row):
+        path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        return evaluate(
+            load_dataset(path),
+            lambda payload: "Juba",
+            run_id=run_id,
+            dataset_fingerprint=fingerprint_dataset(path),
+            policy_version="v1",
+        )
+
+    baseline = run("baseline", valid_row)
+    changed = valid_row | {"input": {"prompt": "What is the capital of South Sudan?"}}
+    candidate = run("candidate", changed)
+
+    assert baseline.results == candidate.results
+    assert baseline.dataset_fingerprint != candidate.dataset_fingerprint
+
+    with pytest.raises(ValueError, match="Dataset fingerprints differ"):
+        compare_runs(baseline, candidate)
