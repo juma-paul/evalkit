@@ -17,7 +17,7 @@ EvalKit's goal is to catch that change before deployment, show exactly which inv
 
 ## What works today
 
-The package validates individual cases with Pydantic and resolves grading functions by name. Dataset loading, execution, comparisons, reports and CI gating are planned. The invoice example above illustrates the intended behavior.
+The package validates cases with Pydantic, resolves graders by name and scores text responses with per-case matching rules. Dataset loading, execution, comparisons, reports and CI gating are planned. The invoice example above illustrates the intended behavior.
 
 ## Release targets
 
@@ -40,44 +40,50 @@ uv sync --locked
 uv run pytest -q
 ```
 
-## Define a case and find its grader
+## Compare a response with an answer key
 
 Run this example with `uv run python` from the repository root.
 
 ```python
-from evalkit.registry import GraderRegistry
-from evalkit.schema import Case
+from evalkit.graders import build_default_registry
+from evalkit.schema import Case, Output
 
-
-def exact(actual: str, expected: str) -> bool:
-    return actual == expected
-
-
-registry = GraderRegistry()
-registry.register("exact", exact)
-
-case = Case(
-    id="capital-001",
-    input={"prompt": "What is the capital of South Sudan?"},
-    graders=[" EXACT "],
+grade = build_default_registry().resolve("text_match")
+route = Case(
+    id="support-1",
+    input={"question": "Can I speak to a person?"},
+    graders=["text_match"],
+    expected={"text": "ESCALATE"},
 )
-grade = registry.resolve(case.graders[0])
+assert grade(route, Output(text="ESCALATE")).passed
+assert not grade(route, Output(text="escalate")).passed
 
-assert grade("Juba", "Juba")
-assert not grade("Khartoum", "Juba")
+supplier = Case(
+    id="invoice-1",
+    input={"document": "invoice-1.pdf"},
+    graders=["text_match"],
+    expected={"text": "Nile Supplies Ltd"},
+    grader_options={"text_match": {"ignore_case": True, "strip_whitespace": True}},
+)
+assert grade(supplier, Output(text="  NILE SUPPLIES LTD ")).passed
+assert not grade(supplier, Output(text="Nile Supplies Ltd.")).passed
 ```
 
-The example supplies the grading function. Each registry owns its functions. Registering a name twice raises an error and preserves the original function.
+`text_match` compares the full response with `expected.text`. Both options default to `False`. Set `ignore_case` for Unicode case folding or `strip_whitespace` to trim both ends. Both rules apply to the answer key and the response. Punctuation and internal spaces still count.
+
+For existing cases, replace `exact` with `text_match` and omit the options. Replace `normalized_exact` with `text_match` and enable both options as in the supplier example.
 
 ## Why validate a case at creation?
 
-A case can come from a Python caller or a line of JSON. Both paths use the same strict Pydantic model. Only three fields are accepted today.
+A case can come from a Python caller or a line of JSON. Both paths use the same strict Pydantic model. Three fields are required. Each grader defines its own additional requirements.
 
-| Field | Rule |
+| Required field | Rule |
 | --- | --- |
 | `id` | Nonblank string. The original spelling and case are preserved. |
 | `input` | Dictionary with string keys. The system adapter will check project-specific fields. |
 | `graders` | Nonempty list of strings. Names are stripped and lowercased before checking for blanks and duplicates. |
+
+The optional `grader_options` mapping uses the selected graders’ lowercase, trimmed names as keys. `Case` rejects options for unselected graders. At grading time, `text_match` rejects unknown options and requires Boolean values.
 
 A misspelled field or invalid value raises `pydantic.ValidationError`. Each error includes its location. For example, this line identifies the second grader as the problem.
 
@@ -87,7 +93,7 @@ from pydantic import ValidationError
 from evalkit.schema import Case
 
 try:
-    Case.model_validate_json('{"id":"cap-1","input":{},"graders":["exact",42]}')
+    Case.model_validate_json('{"id":"cap-1","input":{},"graders":["text_match",42]}')
 except ValidationError as exc:
     print(exc.errors()[0]["loc"])  # ('graders', 1)
 ```
