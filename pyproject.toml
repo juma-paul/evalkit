@@ -1,7 +1,7 @@
 [project]
 name = "evalkit"
 version = "0.1.0"
-description = "Evaluate AI systems and compare regressions across runs."
+description = "A Python evaluation harness in development to compare prompt and model changes by case, flag regressions in quality, latency or cost, and gate releases in CI."
 readme = "README.md"
 authors = [
     { name = "Juma Paul" }

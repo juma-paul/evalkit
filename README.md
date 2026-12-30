@@ -1,8 +1,35 @@
 # EvalKit
 
-EvalKit helps developers investigate which previously correct cases a prompt or model change broke.
+EvalKit is a Python library and command-line tool in development for teams that need to decide whether a prompt or model change is safe to ship.
 
-**In development.** The current package validates individual cases and resolves named grading functions. Dataset loading, evaluation runs, reports and CI gating are planned.
+## Why compare individual cases?
+
+Imagine an invoice assistant that routes 26 of 30 invoices correctly. A new prompt fixes four mistakes but lets four duplicate invoices through. Accuracy stays at 86.7%. The accounting team now has four potential double payments to investigate.
+
+EvalKit's goal is to catch that change before deployment, show exactly which invoices regressed, and explain why the release was blocked.
+
+## How it will work
+
+1. **Define the evaluation.** Give each case a stable ID, the input the system will see, and the graders that decide whether it succeeded. Keep expected answers separate from the input.
+2. **Run both versions.** Replay the same versioned dataset against a baseline and a candidate. Save outputs, timings, costs and grading decisions in SQLite.
+3. **Compare by case ID.** Report newly failing cases alongside improvements. Track task success, p95 latency and cost per successful task separately.
+4. **Make a release decision.** Fail the CI check if a critical case regresses or an agreed threshold is exceeded. Link each failure to a redacted trace so a developer can reproduce it.
+
+## What works today
+
+The package validates individual cases with Pydantic and resolves grading functions by name. Dataset loading, execution, comparisons, reports and CI gating are planned. The invoice example above illustrates the intended behavior.
+
+## Release targets
+
+These are acceptance criteria for the finished harness. They have yet to be measured.
+
+| Question | Target |
+| --- | --- |
+| Can it detect known regressions? | Catch all 10 planted faults for the expected reason. |
+| Does it block unchanged systems? | Zero false blocks across 20 unchanged trials. |
+| Can a developer run it during a review? | Complete a cold run of 200 cases in under 5 minutes. |
+| Are cached grades reproducible? | Reproduce at least 196 of 200 grades on replay. |
+| Can the model judge be trusted on the labeled set? | Match at least 43 of 50 independent human verdicts with Cohen’s κ of at least 0.60. |
 
 ## Get started
 
