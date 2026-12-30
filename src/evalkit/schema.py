@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -63,8 +64,28 @@ class Case(BaseModel):
 
 
 def load_dataset(path: str | Path) -> list[Case]:
+    cases: dict[str, Case] = {}
+
     with Path(path).open(encoding="utf-8") as file:
-        return [Case.model_validate_json(line) for line in file]
+        for number, line in enumerate(file, start=1):
+            location = f"{path}, line {number}"
+
+            try:
+                case = Case.model_validate_json(line)
+            except ValidationError as exc:
+                if exc.errors()[0]["type"] == "json_invalid":
+                    raise ValueError(f"{location}: Invalid JSON") from exc
+                raise ValueError(f"{location}: Invalid case: {exc}") from exc
+
+            if case.id in cases:
+                raise ValueError(f"{location}: Duplicate case ID: {case.id}")
+
+            cases[case.id] = case
+
+    if not cases:
+        raise ValueError(f"{path}: Dataset is empty")
+
+    return list(cases.values())
 
 
 @dataclass
