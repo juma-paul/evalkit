@@ -247,3 +247,53 @@ def test_case_defaults_are_independent():
 
     assert second.expected == {}
     assert second.tags == []
+
+
+def test_case_metadata_defaults():
+    case = Case(id="cap-1", input={}, graders=["exact"])
+
+    assert case.rubric is None
+    assert case.source is None
+    assert case.notes == ""
+
+
+def test_case_stores_metadata():
+    case = Case(
+        id="cap-1",
+        input={},
+        graders=["judge"],
+        rubric="Answer accurately",
+        source="human",
+        notes="Geography evaluation",
+    )
+
+    assert case.rubric == "Answer accurately"
+    assert case.source == "human"
+    assert case.notes == "Geography evaluation"
+
+
+def test_case_defaults_to_no_limits():
+    case = Case(id="budget-1", input={}, graders=["exact"])
+
+    assert case.budget.max_latency_ms is None
+    assert case.budget.max_cost_usd is None
+
+
+def test_case_stores_budget():
+    case = Case(
+        id="budget-1",
+        input={},
+        graders=["exact"],
+        budget={"max_latency_ms": 2000, "max_cost_usd": 0.02},
+    )
+
+    assert case.budget.max_latency_ms == 2000
+    assert case.budget.max_cost_usd == 0.02
+
+
+@pytest.mark.parametrize("field", ["max_latency_ms", "max_cost_usd"])
+def test_case_rejects_negative_limits(field):
+    with pytest.raises(ValidationError) as exc:
+        Case(id="budget-1", input={}, graders=["exact"], budget={field: -1})
+
+    assert exc.value.errors()[0]["loc"] == ("budget", field)

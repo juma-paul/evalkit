@@ -7,6 +7,13 @@ from evalkit.utils import normalize_grader_name
 type GraderName = Annotated[str, AfterValidator(normalize_grader_name)]
 
 
+class Budget(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    max_latency_ms: float | None = Field(default=None, ge=0)
+    max_cost_usd: float | None = Field(default=None, ge=0)
+
+
 class Case(BaseModel):
     """One evaluation scenario. The runner resolves grader names before execution."""
 
@@ -17,6 +24,10 @@ class Case(BaseModel):
     graders: list[GraderName] = Field(min_length=1)
     expected: dict[str, object] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
+    rubric: str | None = None
+    source: str | None = None
+    notes: str = ""
+    budget: Budget = Field(default_factory=Budget)
 
     @field_validator("id")
     @classmethod
