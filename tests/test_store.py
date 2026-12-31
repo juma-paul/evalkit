@@ -4,10 +4,11 @@ from uuid import uuid7
 from evalkit import store
 from evalkit.report import compare_runs
 from evalkit.runner import evaluate
-from evalkit.schema import Case, Output, Result, Run, Score
+from evalkit.schema import Output, Result, Run, Score
 
 
-def test_save_and_load_run(tmp_path):
+def test_save_and_load_run_preserves_scores_and_measurements(tmp_path):
+    """A reviewer must see the exact decision recorded during the original run."""
     db_path = tmp_path / "evalkit.db"
     run = Run(
         run_id=str(uuid7()),
@@ -31,7 +32,7 @@ def test_save_and_load_run(tmp_path):
     assert restored.results["inv-17"].overall_passed is False
 
 
-def test_open_db_creates_tables(tmp_path):
+def test_open_db_creates_tables_and_enables_foreign_keys(tmp_path):
     db_path = tmp_path / "evalkit.db"
 
     with store.open_db(db_path) as db:
@@ -44,19 +45,13 @@ def test_open_db_creates_tables(tmp_path):
     assert db_path.is_file()
 
 
-def test_compare_saved_runs_without_new_calls(tmp_path):
+def test_compare_saved_runs_without_new_calls(tmp_path, duplicate_invoice):
+    """Replaying a regression must preserve the evidence without extra model calls."""
     db_path = tmp_path / "evalkit.db"
-    case = Case(
-        id="inv-17",
-        input={"document": "duplicate.pdf"},
-        graders=["text_match"],
-        expected={"text": "HOLD"},
-        tags=["critical"],
-    )
 
-    def run(router):
+    def evaluate_router(router):
         return evaluate(
-            [case],
+            [duplicate_invoice],
             router,
             run_id=str(uuid7()),
             dataset_fingerprint="invoices",
@@ -66,8 +61,8 @@ def test_compare_saved_runs_without_new_calls(tmp_path):
 
     old_router = Mock(return_value="HOLD")
     new_router = Mock(return_value="PAY")
-    baseline = run(old_router)
-    candidate = run(new_router)
+    baseline = evaluate_router(old_router)
+    candidate = evaluate_router(new_router)
     original_diff = compare_runs(baseline, candidate)
 
     store.save_run(db_path, baseline)
@@ -80,5 +75,5 @@ def test_compare_saved_runs_without_new_calls(tmp_path):
 
     assert saved_diff == original_diff
     assert saved_diff.regressions == ["inv-17"]
-    old_router.assert_called_once_with(case.input)
-    new_router.assert_called_once_with(case.input)
+    old_router.assert_called_once_with(duplicate_invoice.input)
+    new_router.assert_called_once_with(duplicate_invoice.input)

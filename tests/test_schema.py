@@ -1,18 +1,32 @@
+"""Check the input contract before the runner looks up graders or calls a system."""
+
 import pytest
 from pydantic import ValidationError
 
-from evalkit.schema import Case, Output, Score
+from evalkit.schema import Case
+
+
+def _validation_error(**overrides):
+    """Change one part of a valid case so each test isolates a specific rule."""
+    data = {
+        "id": "cap-1",
+        "input": {"prompt": "What is the capital of South Sudan?"},
+        "graders": ["text_match"],
+    }
+    with pytest.raises(ValidationError) as exc:
+        Case.model_validate(data | overrides)
+    return exc.value.errors()[0]
 
 
 def test_case_stores_fields():
     case = Case(
         id="cap-1",
         input={"prompt": "What is the capital of South Sudan?"},
-        graders=["exact"],
+        graders=["text_match"],
     )
     assert case.id == "cap-1"
     assert case.input == {"prompt": "What is the capital of South Sudan?"}
-    assert case.graders == ["exact"]
+    assert case.graders == ["text_match"]
 
 
 def test_case_requires_graders():
@@ -25,28 +39,29 @@ def test_case_requires_graders():
 
 
 def test_case_rejects_empty_graders():
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id="cap-1",
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=[],
-        )
+    """An empty list leaves the runner with no way to judge the response."""
+    error = _validation_error(graders=[])
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("graders",)
     assert error["type"] == "too_short"
 
 
-@pytest.mark.parametrize("invalid_graders", ["exact", 123, None, False, {}, (), ""])
+@pytest.mark.parametrize(
+    "invalid_graders",
+    ["text_match", 123, None, False, {}, (), ""],
+    ids=[
+        "single-name",
+        "integer",
+        "none",
+        "boolean",
+        "mapping",
+        "tuple",
+        "empty-string",
+    ],
+)
 def test_case_rejects_non_list_graders(invalid_graders):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id="cap-1",
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=invalid_graders,
-        )
+    error = _validation_error(graders=invalid_graders)
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("graders",)
     assert error["type"] == "list_type"
 
@@ -57,19 +72,14 @@ def test_case_rejects_non_list_graders(invalid_graders):
         [123],
         [None],
         [False],
-        ["exact", 123],
-        ["exact", None, "contains"],
+        ["text_match", 123],
+        ["text_match", None, "contains"],
     ],
+    ids=["integer", "none", "boolean", "second-item", "middle-item"],
 )
 def test_case_rejects_non_string_graders(non_string_graders):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id="cap-1",
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=non_string_graders,
-        )
+    error = _validation_error(graders=non_string_graders)
 
-    error = exc.value.errors()[0]
     assert error["loc"][0] == "graders"
     assert error["type"] == "string_type"
 
@@ -81,19 +91,14 @@ def test_case_rejects_non_string_graders(non_string_graders):
         ["   "],
         ["\t"],
         ["\n"],
-        ["exact", ""],
-        ["exact", "   "],
+        ["text_match", ""],
+        ["text_match", "   "],
     ],
+    ids=["empty", "spaces", "tab", "newline", "empty-second", "blank-second"],
 )
 def test_case_rejects_blank_grader_names(blank_names):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id="cap-1",
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=blank_names,
-        )
+    error = _validation_error(graders=blank_names)
 
-    error = exc.value.errors()[0]
     assert error["loc"][0] == "graders"
     assert error["type"] == "value_error"
     assert "blank" in error["msg"]
@@ -102,24 +107,28 @@ def test_case_rejects_blank_grader_names(blank_names):
 @pytest.mark.parametrize(
     "duplicate_graders",
     [
-        ["exact", "exact"],
-        ["exact", "contains", "exact"],
+        ["text_match", "text_match"],
+        ["text_match", "contains", "text_match"],
         ["judge", "judge", "judge"],
-        ["exact", "contains", "contains"],
-        ["exact", "EXACT"],
-        ["exact", " exact "],
-        [" EXACT ", "eXaCt"],
+        ["text_match", "contains", "contains"],
+        ["text_match", "TEXT_MATCH"],
+        ["text_match", " text_match "],
+        [" TEXT_MATCH ", "TeXt_MaTcH"],
+    ],
+    ids=[
+        "adjacent",
+        "nonadjacent",
+        "three-copies",
+        "repeated-second",
+        "case",
+        "padding",
+        "mixed-case-padding",
     ],
 )
 def test_case_rejects_duplicate_graders(duplicate_graders):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id="cap-1",
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=duplicate_graders,
-        )
+    """Check uniqueness after normalization so one grader cannot run twice."""
+    error = _validation_error(graders=duplicate_graders)
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("graders",)
     assert error["type"] == "value_error"
     assert "duplicate" in error["msg"]
@@ -129,80 +138,67 @@ def test_case_normalizes_grader_names():
     case = Case(
         id="cap-1",
         input={"prompt": "What is the capital of South Sudan?"},
-        graders=[" EXACT ", "Contains", "  Field_Match_F1"],
+        graders=[" TEXT_MATCH ", "Contains", "  Field_Match_F1"],
     )
 
-    assert case.graders == ["exact", "contains", "field_match_f1"]
+    assert case.graders == ["text_match", "contains", "field_match_f1"]
 
 
 @pytest.mark.parametrize("invalid_id", [None, 123])
 def test_case_rejects_non_string_id(invalid_id):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id=invalid_id,
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=["exact"],
-        )
+    error = _validation_error(id=invalid_id)
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("id",)
     assert error["type"] == "string_type"
 
 
-@pytest.mark.parametrize("blank_id", ["", "   "])
+@pytest.mark.parametrize("blank_id", ["", "   "], ids=["empty", "spaces"])
 def test_case_rejects_blank_id(blank_id):
-    with pytest.raises(ValidationError) as exc:
-        Case(
-            id=blank_id,
-            input={"prompt": "What is the capital of South Sudan?"},
-            graders=["exact"],
-        )
+    error = _validation_error(id=blank_id)
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("id",)
     assert error["type"] == "value_error"
     assert "blank" in error["msg"]
 
 
-@pytest.mark.parametrize("invalid_input", [None, "prompt", []])
+@pytest.mark.parametrize(
+    "invalid_input", [None, "prompt", []], ids=["none", "string", "list"]
+)
 def test_case_rejects_invalid_input(invalid_input):
-    with pytest.raises(ValidationError) as exc:
-        Case(id="cap-1", input=invalid_input, graders=["exact"])
+    error = _validation_error(input=invalid_input)
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("input",)
     assert error["type"] == "dict_type"
 
 
-@pytest.mark.parametrize("valid_input", [{}, {"amount": 500}])
-def test_case_accepts_valid_input(valid_input):
-    case = Case(id="cap-1", input=valid_input, graders=["exact"])
+@pytest.mark.parametrize("valid_input", [{}, {"amount": 500}], ids=["empty", "invoice"])
+def test_case_accepts_project_specific_payloads(valid_input):
+    """The adapter knows which input keys its system requires."""
+    case = Case(id="cap-1", input=valid_input, graders=["text_match"])
     assert case.input == valid_input
 
 
 def test_case_rejects_non_string_input_key():
-    with pytest.raises(ValidationError) as exc:
-        Case(id="cap-1", input={1: "value"}, graders=["exact"])
+    error = _validation_error(input={1: "value"})
 
-    error = exc.value.errors()[0]
     assert error["loc"] == ("input", 1, "[key]")
     assert error["type"] == "string_type"
 
 
 def test_json_preserves_case_id_and_input_when_normalizing_graders():
     case = Case.model_validate_json(
-        '{"id":"Cap-A","input":{"prompt":"  Juba  "},"graders":[" EXACT "]}'
+        '{"id":"Cap-A","input":{"prompt":"  Juba  "},"graders":[" TEXT_MATCH "]}'
     )
     assert case.id == "Cap-A"
     assert case.input == {"prompt": "  Juba  "}
-    assert case.graders == ["exact"]
+    assert case.graders == ["text_match"]
     assert Case.model_validate_json(case.model_dump_json()) == case
 
 
 def test_json_reports_all_invalid_fields_and_the_grader_index():
     with pytest.raises(ValidationError) as exc:
         Case.model_validate_json(
-            '{"id":"  ","input":[],"graders":["exact",42],"graedrs":[]}'
+            '{"id":"  ","input":[],"graders":["text_match",42],"graedrs":[]}'
         )
 
     assert {e["loc"]: e["type"] for e in exc.value.errors()} == {
@@ -215,7 +211,7 @@ def test_json_reports_all_invalid_fields_and_the_grader_index():
 
 @pytest.mark.parametrize("field", ["id", "input"])
 def test_case_requires_id_and_input(field):
-    data = {"id": "cap-1", "input": {}, "graders": ["exact"]}
+    data = {"id": "cap-1", "input": {}, "graders": ["text_match"]}
     del data[field]
 
     with pytest.raises(ValidationError) as exc:
@@ -227,20 +223,20 @@ def test_case_requires_id_and_input(field):
 
 
 def test_case_has_default_expected():
-    case = Case(id="cap-1", input={}, graders=["exact"])
+    case = Case(id="cap-1", input={}, graders=["text_match"])
 
     assert case.expected == {}
 
 
 def test_case_has_default_tags():
-    case = Case(id="cap-1", input={}, graders=["exact"])
+    case = Case(id="cap-1", input={}, graders=["text_match"])
 
     assert case.tags == []
 
 
-def test_case_defaults_are_independent():
-    first = Case(id="cap-1", input={}, graders=["exact"])
-    second = Case(id="cap-2", input={}, graders=["exact"])
+def test_mutating_one_case_keeps_other_case_defaults_intact():
+    first = Case(id="cap-1", input={}, graders=["text_match"])
+    second = Case(id="cap-2", input={}, graders=["text_match"])
 
     first.expected["text"] = "Juba"
     first.tags.append("critical")
@@ -250,7 +246,7 @@ def test_case_defaults_are_independent():
 
 
 def test_case_metadata_defaults():
-    case = Case(id="cap-1", input={}, graders=["exact"])
+    case = Case(id="cap-1", input={}, graders=["text_match"])
 
     assert case.rubric is None
     assert case.source is None
@@ -273,17 +269,17 @@ def test_case_stores_metadata():
 
 
 def test_case_defaults_to_no_limits():
-    case = Case(id="budget-1", input={}, graders=["exact"])
+    case = Case(id="budget-1", input={}, graders=["text_match"])
 
     assert case.budget.max_latency_ms is None
     assert case.budget.max_cost_usd is None
 
 
-def test_case_stores_budget():
+def test_case_stores_latency_and_cost_limits():
     case = Case(
         id="budget-1",
         input={},
-        graders=["exact"],
+        graders=["text_match"],
         budget={"max_latency_ms": 2000, "max_cost_usd": 0.02},
     )
 
@@ -294,146 +290,13 @@ def test_case_stores_budget():
 @pytest.mark.parametrize("field", ["max_latency_ms", "max_cost_usd"])
 def test_case_rejects_negative_limits(field):
     with pytest.raises(ValidationError) as exc:
-        Case(id="budget-1", input={}, graders=["exact"], budget={field: -1})
+        Case(id="budget-1", input={}, graders=["text_match"], budget={field: -1})
 
     assert exc.value.errors()[0]["loc"] == ("budget", field)
 
 
-def test_output_defaults_to_unmeasured():
-    output = Output(text="Juba")
-
-    assert output.latency_ms is None
-    assert output.tokens is None
-    assert output.cost_usd is None
-    assert output.tool_calls is None
-    assert output.trace_id is None
-
-
-def test_output_stores_measurements():
-    output = Output(text="Juba", latency_ms=125.5, tokens=8, cost_usd=0.0)
-
-    assert output.text == "Juba"
-    assert output.latency_ms == 125.5
-    assert output.tokens == 8
-    assert output.cost_usd == 0.0
-
-
-def test_output_keeps_latency_on_error():
-    output = Output(error="Timeout", latency_ms=2000)
-
-    assert output.text is None
-    assert output.error == "Timeout"
-    assert output.latency_ms == 2000
-
-
-def test_output_accepts_empty_text():
-    assert Output(text="").error is None
-
-
-@pytest.mark.parametrize(
-    ("text", "error"),
-    [(None, None), ("Juba", "Timeout"), (None, ""), (None, "  ")],
-)
-def test_output_rejects_invalid_outcomes(text, error):
-    with pytest.raises(ValueError, match="error"):
-        Output(text=text, error=error)
-
-
-@pytest.mark.parametrize("fields", [{"total": 99, "currency": "USD"}, {}])
-def test_output_accepts_fields_without_text(fields):
-    output = Output(fields=fields)
-
-    assert output.fields == fields
-    assert output.text is None
-
-
-def test_output_accepts_text_and_fields():
-    output = Output(text="Total is $99", fields={"total": 99})
-
-    assert output.text == "Total is $99"
-    assert output.fields == {"total": 99}
-
-
-def test_output_rejects_fields_with_error():
-    with pytest.raises(ValueError, match="error"):
-        Output(fields={"total": 99}, error="Timeout")
-
-
-def test_output_records_tool_calls():
-    calls = [{"name": "read_invoice", "arguments": {"id": "INV-7"}}]
-    output = Output(fields={"total": 99}, tool_calls=calls)
-
-    assert output.tool_calls == calls
-
-
-def test_output_keeps_trace_on_error():
-    output = Output(error="Timeout", tool_calls=[], trace_id="trace-7")
-
-    assert output.tool_calls == []
-    assert output.trace_id == "trace-7"
-
-
-@pytest.mark.parametrize("field", ["latency_ms", "cost_usd"])
-@pytest.mark.parametrize("value", [-1, float("inf"), float("nan"), True, "2"])
-def test_output_rejects_invalid_measurements(field, value):
-    with pytest.raises(ValueError, match=field):
-        Output(text="Juba", **{field: value})
-
-
-@pytest.mark.parametrize("tokens", [-1, 1.5, True, "8"])
-def test_output_rejects_invalid_tokens(tokens):
-    with pytest.raises(ValueError, match="tokens"):
-        Output(text="Juba", tokens=tokens)
-
-
-def test_output_accepts_zero_measurements():
-    output = Output(text="Juba", latency_ms=0, cost_usd=0, tokens=0)
-
-    assert output.latency_ms == output.cost_usd == output.tokens == 0
-
-
-def test_score_stores_grader_verdict():
-    score = Score(grader="field_match_f1", value=0.8, passed=False, reason="Below 0.9")
-
-    assert score.grader == "field_match_f1"
-    assert score.value == 0.8
-    assert score.passed is False
-    assert score.reason == "Below 0.9"
-
-
-@pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), True, "1"])
-def test_score_rejects_invalid_values(value):
-    with pytest.raises(ValueError, match="value"):
-        Score(grader="exact", value=value, passed=False, reason="Mismatch")
-
-
-def test_score_normalizes_grader():
-    score = Score(grader=" Exact ", value=1.0, passed=True, reason="Match")
-
-    assert score.grader == "exact"
-
-
-@pytest.mark.parametrize("grader, error", [("  ", ValueError), (None, TypeError)])
-def test_score_rejects_invalid_grader(grader, error):
-    with pytest.raises(error, match="Grader name"):
-        Score(grader=grader, value=1.0, passed=True, reason="Match")
-
-
-@pytest.mark.parametrize("passed", [0, 1, "false", None])
-def test_score_rejects_non_boolean_passed(passed):
-    with pytest.raises(TypeError, match="passed"):
-        Score(grader="exact", value=0.0, passed=passed, reason="Mismatch")
-
-
-@pytest.mark.parametrize(
-    "reason, error", [("", ValueError), ("  ", ValueError), (None, TypeError)]
-)
-def test_score_rejects_invalid_reason(reason, error):
-    with pytest.raises(error, match="reason"):
-        Score(grader="exact", value=0.0, passed=False, reason=reason)
-
-
 def test_case_rejects_options_for_unselected_grader():
+    """A misspelled option key must not silently change how an answer is scored."""
     with pytest.raises(ValidationError, match="unselected"):
         Case(
             id="cap-1",

@@ -5,6 +5,7 @@ from evalkit.schema import Case, Score
 
 
 def test_bad_second_case_prevents_all_calls():
+    """An invalid answer key must stop the batch before we pay for the first call."""
     first = Case(
         id="inv-1",
         input={"document": "a.pdf"},
@@ -13,11 +14,11 @@ def test_bad_second_case_prevents_all_calls():
     )
     second = Case(id="inv-2", input={"document": "b.pdf"}, graders=["text_match"])
 
-    def router(payload):
+    def unexpected_router_call(payload):
         pytest.fail("The invoice router must not run")
 
     with pytest.raises(ValueError, match=r"inv-2.*expected\.text"):
-        run_batch([first, second], router, required_text="document")
+        run_batch([first, second], unexpected_router_call, required_text="document")
 
 
 @pytest.mark.parametrize(
@@ -34,6 +35,15 @@ def test_bad_second_case_prevents_all_calls():
             "mode",
         ),
     ],
+    ids=[
+        "duplicate-id",
+        "blank-prompt",
+        "unknown-second-grader",
+        "non-text-answer",
+        "invalid-ignore-case",
+        "empty-substring",
+        "unknown-contains-mode",
+    ],
 )
 def test_invalid_batch_makes_zero_calls(change, problem):
     data = {
@@ -45,14 +55,14 @@ def test_invalid_batch_makes_zero_calls(change, problem):
     first = Case.model_validate(data | {"id": "a"})
     second = Case.model_validate(data | change)
 
-    def system(payload):
+    def unexpected_system_call(payload):
         pytest.fail("The system must not run")
 
     with pytest.raises(ValueError, match=problem):
-        run_batch([first, second], system)
+        run_batch([first, second], unexpected_system_call)
 
 
-def test_valid_batch_calls_each_case_once():
+def test_valid_batch_calls_each_case_once_in_input_order():
     cases = [
         Case(
             id=ref,
@@ -76,12 +86,13 @@ def test_valid_batch_calls_each_case_once():
     assert outputs["inv-2"].text == "PAY"
 
 
-def test_empty_batch_is_invalid():
+def test_run_batch_rejects_empty_input():
     with pytest.raises(ValueError, match="empty"):
         run_batch([], lambda payload: "Juba")
 
 
-def test_evaluate_grades_and_saves_one_case():
+def test_evaluate_keeps_original_text_when_grading_ignores_case():
+    """Normalization belongs to the grader. The stored output preserves the response."""
     case = Case(
         id="cap-1",
         input={"prompt": "Capital of South Sudan?"},
@@ -117,6 +128,7 @@ def test_evaluate_grades_and_saves_one_case():
 
 
 def test_evaluate_continues_after_timeout():
+    """Keep the timed-out invoice in the denominator and grade the next one."""
     cases = [
         Case(
             id=ref,
@@ -142,6 +154,6 @@ def test_evaluate_continues_after_timeout():
     )
 
     assert set(run.results) == {"inv-1", "inv-2"}
-    assert run.results["inv-1"].output.error is not None
+    assert run.results["inv-1"].output.error == "TimeoutError"
     assert run.results["inv-1"].overall_passed is False
     assert run.results["inv-2"].overall_passed is True

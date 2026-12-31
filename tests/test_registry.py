@@ -1,67 +1,46 @@
 import pytest
 
+from evalkit.graders import contains, text_match
 from evalkit.registry import GraderRegistry
 
 
-def test_registry_resolves_registered_grader():
+def test_registry_resolves_the_registered_function():
     registry = GraderRegistry()
+    registry.register("text_match", text_match)
 
-    def exact_match():
-        return True
-
-    registry.register("exact", exact_match)
-    resolved_grader = registry.resolve("exact")
-
-    assert resolved_grader is exact_match
+    assert registry.resolve("text_match") is text_match
 
 
-def test_registry_rejects_duplicate_registration():
+def test_duplicate_registration_preserves_the_original_grader():
+    """Replacing a grader silently could change the verdict of an unchanged case."""
     registry = GraderRegistry()
-
-    def func_a():
-        return True
-
-    def func_b():
-        return True
-
-    registry.register("exact", func_a)
+    registry.register("check", text_match)
 
     with pytest.raises(ValueError, match="already registered"):
-        registry.register("exact", func_b)
+        registry.register("check", contains)
 
-    resolve_grader = registry.resolve("exact")
-    assert resolve_grader is func_a
+    assert registry.resolve("check") is text_match
 
 
 def test_register_normalizes_grader_name():
     registry = GraderRegistry()
+    registry.register(" TEXT_MATCH ", text_match)
 
-    def dummy_func():
-        return True
-
-    registry.register(" EXACT ", dummy_func)
-    resolved_grader = registry.resolve("exact")
-
-    assert resolved_grader is dummy_func
+    assert registry.resolve("text_match") is text_match
 
 
 def test_resolve_normalizes_grader_name():
     registry = GraderRegistry()
+    registry.register("text_match", text_match)
 
-    def dummy_func():
-        return True
-
-    registry.register("exact", dummy_func)
-    resolved_grader = registry.resolve(" EXACT ")
-
-    assert resolved_grader is dummy_func
+    assert registry.resolve(" TEXT_MATCH ") is text_match
 
 
 def test_registry_rejects_non_callable_grader():
     registry = GraderRegistry()
 
     with pytest.raises(TypeError, match="callable"):
-        registry.register("exact", 123)
+        registry.register("text_match", 123)
 
 
 def test_registry_rejects_unknown_grader():

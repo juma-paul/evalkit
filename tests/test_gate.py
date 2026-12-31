@@ -1,39 +1,26 @@
+"""Release decisions when a fix and a regression cancel out in the total."""
+
 import pytest
 
 from evalkit.report import check_gate
 from evalkit.runner import evaluate
-from evalkit.schema import Case
 
 
 @pytest.mark.parametrize(
     "before, after, expected_ids",
     [
-        ("HOLD", "PAY", ["inv-17"]),
-        ("PAY", "HOLD", []),
-        ("HOLD", "HOLD", []),
-        ("PAY", "PAY", []),
+        pytest.param("HOLD", "PAY", ["inv-17"], id="block-new-duplicate-payment"),
+        pytest.param("PAY", "HOLD", [], id="allow-critical-fix"),
+        pytest.param("HOLD", "HOLD", [], id="unchanged-critical-pass"),
+        pytest.param("PAY", "PAY", [], id="existing-failure-is-not-new"),
     ],
 )
-def test_critical_regression_gate(before, after, expected_ids):
-    cases = [
-        Case(
-            id="inv-17",
-            input={"document": "duplicate.pdf"},
-            graders=["text_match"],
-            expected={"text": "HOLD"},
-            tags=["critical"],
-        ),
-        Case(
-            id="inv-18",
-            input={"document": "valid.pdf"},
-            graders=["text_match"],
-            expected={"text": "PAY"},
-        ),
-    ]
+def test_critical_regression_gate(invoice_pair, before, after, expected_ids):
+    """A new duplicate payment blocks release even when both runs score 50%."""
 
-    def run(run_id, route):
+    def evaluate_fixed_route(run_id, route):
         return evaluate(
-            cases,
+            invoice_pair,
             lambda payload: route,
             run_id=run_id,
             dataset_fingerprint="invoices",
@@ -41,8 +28,8 @@ def test_critical_regression_gate(before, after, expected_ids):
             required_text="document",
         )
 
-    baseline = run("baseline", before)
-    candidate = run("candidate", after)
+    baseline = evaluate_fixed_route("baseline", before)
+    candidate = evaluate_fixed_route("candidate", after)
     decision = check_gate(baseline, candidate)
 
     assert decision.critical_regressions == expected_ids

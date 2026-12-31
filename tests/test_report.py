@@ -2,28 +2,19 @@ import pytest
 
 from evalkit.report import compare_runs
 from evalkit.runner import evaluate
-from evalkit.schema import Case
 
 
 @pytest.mark.parametrize(
     "route, regressions, improvements",
     [
-        ("PAY", ["inv-17"], ["inv-18"]),
-        ("HOLD", [], []),
+        pytest.param("PAY", ["inv-17"], ["inv-18"], id="one-regression-one-fix"),
+        pytest.param("HOLD", [], [], id="unchanged-verdicts"),
     ],
 )
-def test_compare_runs_by_case_id(route, regressions, improvements):
-    cases = [
-        Case(
-            id=ref,
-            input={"document": f"{ref}.pdf"},
-            graders=["text_match"],
-            expected={"text": expected},
-        )
-        for ref, expected in [("inv-17", "HOLD"), ("inv-18", "PAY")]
-    ]
+def test_compare_runs_by_case_id(invoice_pair, route, regressions, improvements):
+    """Changing the order of results must never change which invoice regressed."""
     baseline = evaluate(
-        cases,
+        invoice_pair,
         lambda payload: "HOLD",
         run_id="baseline",
         dataset_fingerprint="invoices",
@@ -31,7 +22,7 @@ def test_compare_runs_by_case_id(route, regressions, improvements):
         required_text="document",
     )
     candidate = evaluate(
-        list(reversed(cases)),
+        list(reversed(invoice_pair)),
         lambda payload: route,
         run_id="candidate",
         dataset_fingerprint="invoices",
