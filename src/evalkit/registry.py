@@ -1,36 +1,54 @@
-from evalkit.schema import Case
+"""Resolve grader names and check their requirements before execution."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from evalkit.schema import Case, Output, Score
 from evalkit.utils import normalize_grader_name
+
+type Grader = Callable[[Case, Output], Score]
+type CaseValidator = Callable[[Case], object]
+
+
+@dataclass(frozen=True)
+class _Registration:
+    grade: Grader
+    validate: CaseValidator | None
 
 
 class GraderRegistry:
-    def __init__(self):
-        self._graders = {}
-        self._validators = {}
+    """Keep each grader and its optional case validator under one normalized name."""
 
-    def register(self, name, grader, *, validate=None):
-        normalized_name = normalize_grader_name(name)
-        if normalized_name in self._graders:
-            raise ValueError(f"{normalized_name} is already registered")
+    def __init__(self) -> None:
+        self._registrations: dict[str, _Registration] = {}
 
+    def register(
+        self, name: str, grader: Grader, *, validate: CaseValidator | None = None
+    ) -> None:
+        """Register once so a later plugin cannot silently change the grading rules."""
+        key = normalize_grader_name(name)
+        if key in self._registrations:
+            raise ValueError(f"{key} is already registered")
         if not callable(grader):
             raise TypeError("grader must be callable")
-
         if validate is not None and not callable(validate):
             raise TypeError("validate must be callable")
 
-        self._graders[normalized_name] = grader
-        self._validators[normalized_name] = validate
+        self._registrations[key] = _Registration(grader, validate)
 
-    def resolve(self, name):
-        normalized_name = normalize_grader_name(name)
-        if normalized_name not in self._graders:
-            raise KeyError(f"Unknown grader: {normalized_name}")
+    def _lookup(self, name: str) -> _Registration:
+        key = normalize_grader_name(name)
+        if key not in self._registrations:
+            raise KeyError(f"Unknown grader: {key}")
+        return self._registrations[key]
 
-        return self._graders[normalized_name]
+    def resolve(self, name: str) -> Grader:
+        """Return the callable for a registered grader or raise KeyError."""
+        return self._lookup(name).grade
 
     def validate_case(self, case: Case) -> None:
+        """Check availability and grader-specific requirements without scoring."""
         for name in case.graders:
-            self.resolve(name)
-            validate = self._validators.get(name)
+            validate = self._lookup(name).validate
             if validate is not None:
                 validate(case)

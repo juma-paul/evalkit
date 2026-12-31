@@ -1,3 +1,5 @@
+"""Compare saved verdicts and decide whether a critical regression blocks release."""
+
 from dataclasses import dataclass, field
 
 from evalkit.schema import Run
@@ -5,11 +7,14 @@ from evalkit.schema import Run
 
 @dataclass
 class RunDiff:
+    """Case IDs whose overall verdict changed, in baseline order."""
+
     regressions: list[str] = field(default_factory=list)
     improvements: list[str] = field(default_factory=list)
 
 
-def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
+def _validate_comparison(baseline: Run, candidate: Run) -> None:
+    """Require the same evaluation task and rules on both sides."""
     if baseline.dataset_fingerprint != candidate.dataset_fingerprint:
         raise ValueError("Dataset fingerprints differ")
     if baseline.policy_version != candidate.policy_version:
@@ -19,6 +24,14 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
     if not baseline.results:
         raise ValueError("Cannot compare empty runs")
 
+
+def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
+    """Compare by ID without calling the system or graders again.
+
+    A regression is a pass followed by a failure. A case failing in both
+    versions still needs attention, but it did not regress.
+    """
+    _validate_comparison(baseline, candidate)
     diff = RunDiff()
     for case_id, result in baseline.results.items():
         before = result.overall_passed
@@ -36,6 +49,8 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
 
 @dataclass
 class GateDecision:
+    """Identify the critical cases responsible for blocking a release."""
+
     critical_regressions: list[str]
 
     @property
@@ -44,6 +59,7 @@ class GateDecision:
 
 
 def check_gate(baseline: Run, candidate: Run) -> GateDecision:
+    """Block new failures on cases tagged critical in the baseline."""
     diff = compare_runs(baseline, candidate)
     critical_ids = [
         case_id

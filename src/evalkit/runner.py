@@ -1,3 +1,5 @@
+"""Validate a complete batch, execute its cases and attach scores to each output."""
+
 from evalkit.graders import build_default_registry
 from evalkit.registry import GraderRegistry
 from evalkit.schema import Case, Output, Result, Run
@@ -7,14 +9,15 @@ from evalkit.sut import System, run_sut, validate_input
 def validate_cases(
     cases: list[Case], registry: GraderRegistry, *, required_text: str = "prompt"
 ) -> None:
+    """Reject the entire batch before any paid call if even one case is invalid."""
     if not cases:
         raise ValueError("Cannot run an empty batch")
 
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
     for case in cases:
-        if case.id in seen:
+        if case.id in seen_ids:
             raise ValueError(f"Duplicate case ID: {case.id}")
-        seen.add(case.id)
+        seen_ids.add(case.id)
 
         try:
             validate_input(case, required_text=required_text)
@@ -30,14 +33,23 @@ def run_batch(
     required_text: str = "prompt",
     registry: GraderRegistry | None = None,
 ) -> dict[str, Output]:
+    """Run each validated case once and index the ungraded outputs by case ID."""
     if registry is None:
         registry = build_default_registry()
 
     validate_cases(cases, registry, required_text=required_text)
-    outputs = {}
-    for case in cases:
-        outputs[case.id] = run_sut(case, system, required_text=required_text)
-    return outputs
+    return {
+        case.id: run_sut(case, system, required_text=required_text) for case in cases
+    }
+
+
+def _grade_case(case: Case, output: Output, registry: GraderRegistry) -> Result:
+    """Apply the selected task graders in order and keep the case's original tags."""
+    result = Result(case_id=case.id, output=output, tags=case.tags.copy())
+    for name in case.graders:
+        grade = registry.resolve(name)
+        result.task_scores.append(grade(case, output))
+    return result
 
 
 def evaluate(
@@ -50,18 +62,13 @@ def evaluate(
     required_text: str = "prompt",
     registry: GraderRegistry | None = None,
 ) -> Run:
+    """Return an in-memory run using the same registry for validation and grading."""
     if registry is None:
         registry = build_default_registry()
 
     outputs = run_batch(cases, system, required_text=required_text, registry=registry)
     run = Run(run_id, dataset_fingerprint, policy_version)
-
     for case in cases:
-        result = Result(case_id=case.id, output=outputs[case.id], tags=case.tags.copy())
-        for name in case.graders:
-            grader = registry.resolve(name)
-            result.task_scores.append(grader(case, result.output))
-
-        run.add_result(result)
+        run.add_result(_grade_case(case, outputs[case.id], registry))
 
     return run
