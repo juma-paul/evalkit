@@ -4,10 +4,12 @@ from typing import Annotated
 from uuid import uuid7
 
 import typer
+from rich.console import Console
+from rich.table import Table
 
 from evalkit.runner import evaluate
 from evalkit.schema import fingerprint_dataset, load_dataset
-from evalkit.store import save_run
+from evalkit.store import list_runs, save_run
 from evalkit.sut import System
 
 app = typer.Typer(
@@ -78,6 +80,33 @@ def run(
 
     typer.echo(f"Run ID: {run.run_id}")
     typer.echo(f"Passed: {passed}/{len(run.results)}")
+
+
+@app.command("list")
+def list_command(
+    db: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, readable=True)
+    ] = Path("evalkit.db"),
+) -> None:
+    """List saved runs, newest first."""
+    runs = list_runs(db)
+    if not runs:
+        typer.echo("No saved runs.")
+        return
+
+    console = Console(markup=False)
+
+    if console.width < 64:
+        for run_id, saved_at in runs:
+            typer.echo(f"{run_id}  {saved_at}")
+        return
+
+    table = Table("Run ID", "Saved at (UTC)", header_style="bold cyan")
+
+    for run_id, saved_at in runs:
+        table.add_row(run_id, saved_at)
+
+    console.print(table)
 
 
 def main() -> None:

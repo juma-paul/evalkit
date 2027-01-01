@@ -155,3 +155,14 @@ def load_run(db_path: str | Path, run_id: str) -> Run:
             run.add_result(_result_from_row(result_row))
 
         return run
+
+
+def list_runs(db_path: str | Path) -> list[tuple[str, str]]:
+    """Return run IDs and UTC timestamps, newest first."""
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        # Runs saved in the same second share a timestamp.
+        return db.execute(
+            "SELECT run_id, saved_at FROM runs ORDER BY saved_at DESC, rowid DESC"
+        ).fetchall()

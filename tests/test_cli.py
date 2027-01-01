@@ -74,3 +74,27 @@ def test_run_returns_machine_readable_json(tmp_path, duplicate_invoice):
 
     run = load_run(db, summary["run_id"])
     assert run.results[duplicate_invoice.id].overall_passed is False
+
+
+def test_list_shows_saved_runs_newest_first(tmp_path, duplicate_invoice):
+    dataset = tmp_path / "invoices.jsonl"
+    db = tmp_path / "evalkit.db"
+    dataset.write_text(duplicate_invoice.model_dump_json() + "\n", encoding="utf-8")
+
+    def save_invoice_run():
+        result = runner.invoke(
+            app,
+            ["run", str(dataset), "--system", "demo-pay", "--db", str(db), "--json"],
+        )
+        assert result.exit_code == 0, result.output
+        return json.loads(result.stdout)["run_id"]
+
+    older = save_invoice_run()
+    newer = save_invoice_run()
+
+    result = runner.invoke(app, ["list", "--db", str(db)])
+
+    assert result.exit_code == 0, result.output
+    assert newer in result.stdout
+    assert older in result.stdout
+    assert result.stdout.index(newer) < result.stdout.index(older)
