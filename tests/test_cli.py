@@ -1,3 +1,5 @@
+import json
+
 from typer.testing import CliRunner
 
 from evalkit.cli import app
@@ -47,3 +49,28 @@ def test_run_evaluates_and_saves_invoices(tmp_path, invoice_pair):
     assert run.run_id in result.stdout
     assert run.results["inv-17"].overall_passed is False
     assert run.results["inv-18"].overall_passed is True
+
+
+def test_run_returns_machine_readable_json(tmp_path, duplicate_invoice):
+    dataset = tmp_path / "invoices.jsonl"
+    db = tmp_path / "evalkit.db"
+
+    dataset.write_text(
+        duplicate_invoice.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(
+        app,
+        ["run", str(dataset), "--system", "demo-pay", "--db", str(db), "--json"],
+    )
+
+    assert result.exit_code == 0
+
+    summary = json.loads(result.stdout)
+
+    assert summary["passed"] == 0
+    assert summary["total"] == 1
+
+    run = load_run(db, summary["run_id"])
+    assert run.results[duplicate_invoice.id].overall_passed is False

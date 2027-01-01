@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid7
@@ -40,6 +41,9 @@ def run(
     db: Annotated[Path, typer.Option(help="SQLite database for saved runs.")] = Path(
         "evalkit.db"
     ),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the run summary as JSON.")
+    ] = False,
 ) -> None:
     """Evaluate a JSONL dataset and save the run."""
     if system not in SYSTEMS:
@@ -63,6 +67,15 @@ def run(
     save_run(db, run)
 
     passed = sum(result.overall_passed is True for result in run.results.values())
+    if json_output:
+        summary = {
+            "run_id": run.run_id,
+            "passed": passed,
+            "total": len(run.results),
+        }
+        typer.echo(json.dumps(summary))
+        return
+
     typer.echo(f"Run ID: {run.run_id}")
     typer.echo(f"Passed: {passed}/{len(run.results)}")
 
