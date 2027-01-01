@@ -7,9 +7,10 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from evalkit.report import compare_runs
 from evalkit.runner import evaluate
 from evalkit.schema import fingerprint_dataset, load_dataset
-from evalkit.store import list_runs, save_run
+from evalkit.store import list_runs, load_run, save_run
 from evalkit.sut import System
 
 app = typer.Typer(
@@ -116,6 +117,38 @@ def list_command(
         table.add_row(run_id, saved_at)
 
     console.print(table)
+
+
+@app.command()
+def diff(
+    baseline: str,
+    candidate: str,
+    db: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, readable=True)
+    ] = Path("evalkit.db"),
+) -> None:
+    """Show which cases regressed or improved between two saved runs."""
+    try:
+        before = load_run(db, baseline)
+        after = load_run(db, candidate)
+        changes = compare_runs(before, after)
+    except (KeyError, ValueError) as exc:
+        typer.echo(f"Cannot compare runs: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    if not changes.regressions and not changes.improvements:
+        typer.echo("No changes in case verdicts.")
+        return
+
+    table = Table("Case", "Change", header_style="bold cyan")
+
+    for case_id in changes.regressions:
+        table.add_row(case_id, "Regression", style="red")
+
+    for case_id in changes.improvements:
+        table.add_row(case_id, "Improvement", style="green")
+
+    Console(markup=False).print(table)
 
 
 def main() -> None:

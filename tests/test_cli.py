@@ -1,8 +1,10 @@
 import json
 
+import pytest
 from typer.testing import CliRunner
 
 from evalkit.cli import app
+from evalkit.runner import evaluate
 from evalkit.schema import Run
 from evalkit.store import load_run, open_db, save_run
 
@@ -128,3 +130,36 @@ def test_list_returns_empty_json_array_when_no_runs_exist(tmp_path):
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == []
+
+
+@pytest.fixture
+def invoice_db(tmp_path, invoice_pair):
+    db = tmp_path / "evalkit.db"
+
+    def save_version(run_id, route):
+        run = evaluate(
+            invoice_pair,
+            lambda payload: route,
+            run_id=run_id,
+            dataset_fingerprint="invoices",
+            policy_version="v1",
+            required_text="document",
+        )
+        save_run(db, run)
+
+    save_version("baseline", "HOLD")
+    save_version("candidate", "PAY")
+    return db
+
+
+def test_diff_shows_what_broke_and_what_improved(invoice_db):
+    result = runner.invoke(
+        app, ["diff", "baseline", "candidate", "--db", str(invoice_db)]
+    )
+
+    assert result.exit_code == 0, result.output
+
+    lines = result.stdout.lower().splitlines()
+
+    assert any("regression" in line and "inv-17" in line for line in lines)
+    assert any("improvement" in line and "inv-18" in line for line in lines)
