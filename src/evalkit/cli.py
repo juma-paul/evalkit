@@ -1,4 +1,13 @@
+from pathlib import Path
+from typing import Annotated
+from uuid import uuid7
+
 import typer
+
+from evalkit.runner import evaluate
+from evalkit.schema import fingerprint_dataset, load_dataset
+from evalkit.store import save_run
+from evalkit.sut import System
 
 app = typer.Typer(
     name="evalkit",
@@ -10,6 +19,52 @@ app = typer.Typer(
 @app.callback()
 def root() -> None:
     """Compare evaluation runs and detect regressions."""
+
+
+def _demo_pay(_payload: dict[str, object]) -> str:
+    """Approve every invoice, including duplicates."""
+    return "PAY"
+
+
+SYSTEMS: dict[str, tuple[System, str]] = {
+    "demo-pay": (_demo_pay, "document"),
+}
+
+
+@app.command()
+def run(
+    dataset: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, readable=True)
+    ],
+    system: Annotated[str, typer.Option(help="Name of the system to evaluate.")],
+    db: Annotated[Path, typer.Option(help="SQLite database for saved runs.")] = Path(
+        "evalkit.db"
+    ),
+) -> None:
+    """Evaluate a JSONL dataset and save the run."""
+    if system not in SYSTEMS:
+        raise typer.BadParameter(f"Unknown system: {system}", param_hint="--system")
+
+    adapter, required_text = SYSTEMS[system]
+
+    try:
+        cases = load_dataset(dataset)
+        run = evaluate(
+            cases,
+            adapter,
+            run_id=str(uuid7()),
+            dataset_fingerprint=fingerprint_dataset(dataset),
+            policy_version="v1",
+            required_text=required_text,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="dataset") from exc
+
+    save_run(db, run)
+
+    passed = sum(result.overall_passed is True for result in run.results.values())
+    typer.echo(f"Run ID: {run.run_id}")
+    typer.echo(f"Passed: {passed}/{len(run.results)}")
 
 
 def main() -> None:

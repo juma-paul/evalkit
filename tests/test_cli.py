@@ -1,6 +1,7 @@
 from typer.testing import CliRunner
 
 from evalkit.cli import app
+from evalkit.store import load_run, open_db
 
 runner = CliRunner()
 
@@ -11,3 +12,38 @@ def test_help_explains_what_evalkit_does():
     assert result.exit_code == 0
     assert "Compare evaluation runs" in result.output
     assert "regressions" in result.output
+
+
+def test_run_help_explains_required_inputs():
+    result = runner.invoke(app, ["run", "--help"])
+
+    assert result.exit_code == 0
+    assert "dataset" in result.output.lower()
+    assert "--system" in result.output
+    assert "--db" in result.output
+
+
+def test_run_evaluates_and_saves_invoices(tmp_path, invoice_pair):
+    dataset = tmp_path / "invoices.jsonl"
+    db = tmp_path / "evalkit.db"
+
+    dataset.write_text(
+        "".join(case.model_dump_json() + "\n" for case in invoice_pair),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(
+        app, ["run", str(dataset), "--system", "demo-pay", "--db", str(db)]
+    )
+
+    assert result.exit_code == 0
+    assert db.is_file()
+
+    with open_db(db) as conn:
+        (row,) = conn.execute("SELECT run_id FROM runs")
+
+    run = load_run(db, row["run_id"])
+
+    assert run.run_id in result.stdout
+    assert run.results["inv-17"].overall_passed is False
+    assert run.results["inv-18"].overall_passed is True
