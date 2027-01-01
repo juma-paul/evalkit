@@ -199,3 +199,34 @@ def test_gate_blocks_critical_regression(invoice_db):
     assert "blocked" in output
     assert "critical regression" in output
     assert "inv-17" in output
+
+
+@pytest.mark.parametrize(
+    "candidate, exit_code, blocked, critical_ids",
+    [
+        ("candidate", 1, True, ["inv-17"]),
+        ("baseline", 0, False, []),
+    ],
+    ids=["blocked", "allowed"],
+)
+def test_gate_returns_json(invoice_db, candidate, exit_code, blocked, critical_ids):
+    result = runner.invoke(
+        app, ["gate", "baseline", candidate, "--db", str(invoice_db), "--json"]
+    )
+
+    assert result.exit_code == exit_code, result.output
+
+    decision = json.loads(result.stdout)
+
+    assert decision["blocked"] is blocked
+    assert decision["critical_regressions"] == critical_ids
+
+
+def test_gate_json_reports_unknown_run_on_stderr(invoice_db):
+    result = runner.invoke(
+        app, ["gate", "baseline", "missing", "--db", str(invoice_db), "--json"]
+    )
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "Unknown run ID" in result.stderr

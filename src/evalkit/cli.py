@@ -167,6 +167,9 @@ def gate(
     db: Annotated[
         Path, typer.Option(exists=True, dir_okay=False, readable=True)
     ] = Path("evalkit.db"),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the gate decision as JSON.")
+    ] = False,
 ) -> None:
     """Block a release if a critical case regressed."""
     try:
@@ -176,6 +179,13 @@ def gate(
     except (KeyError, ValueError, sqlite3.Error) as exc:
         typer.echo(f"Cannot evaluate gate: {exc}", err=True)
         raise typer.Exit(code=2) from exc
+    if json_output:
+        summary = {
+            "blocked": decision.blocked,
+            "critical_regressions": decision.critical_regressions,
+        }
+        typer.echo(json.dumps(summary))
+        raise typer.Exit(code=1 if decision.blocked else 0)
     console = Console(markup=False)
 
     if decision.blocked:
