@@ -163,3 +163,23 @@ def test_diff_shows_what_broke_and_what_improved(invoice_db):
 
     assert any("regression" in line and "inv-17" in line for line in lines)
     assert any("improvement" in line and "inv-18" in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    "candidate, regressions, improvements",
+    [
+        ("candidate", ["inv-17"], ["inv-18"]),
+        ("baseline", [], []),
+    ],
+    ids=["one-regression-one-fix", "unchanged"],
+)
+def test_diff_returns_json(invoice_db, candidate, regressions, improvements):
+    result = runner.invoke(
+        app, ["diff", "baseline", candidate, "--db", str(invoice_db), "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "regressions": regressions,
+        "improvements": improvements,
+    }

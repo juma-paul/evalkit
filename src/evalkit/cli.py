@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid7
@@ -126,6 +127,9 @@ def diff(
     db: Annotated[
         Path, typer.Option(exists=True, dir_okay=False, readable=True)
     ] = Path("evalkit.db"),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the run comparison as JSON.")
+    ] = False,
 ) -> None:
     """Show which cases regressed or improved between two saved runs."""
     try:
@@ -135,6 +139,10 @@ def diff(
     except (KeyError, ValueError) as exc:
         typer.echo(f"Cannot compare runs: {exc}", err=True)
         raise typer.Exit(code=2) from exc
+
+    if json_output:
+        typer.echo(json.dumps(asdict(changes)))
+        return
 
     if not changes.regressions and not changes.improvements:
         typer.echo("No changes in case verdicts.")
