@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
@@ -8,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from evalkit.report import compare_runs
+from evalkit.report import check_gate, compare_runs
 from evalkit.runner import evaluate
 from evalkit.schema import fingerprint_dataset, load_dataset
 from evalkit.store import list_runs, load_run, save_run
@@ -157,6 +158,33 @@ def diff(
         table.add_row(case_id, "Improvement", style="green")
 
     Console(markup=False).print(table)
+
+
+@app.command()
+def gate(
+    baseline: str,
+    candidate: str,
+    db: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, readable=True)
+    ] = Path("evalkit.db"),
+) -> None:
+    """Block a release if a critical case regressed."""
+    try:
+        before = load_run(db, baseline)
+        after = load_run(db, candidate)
+        decision = check_gate(before, after)
+    except (KeyError, ValueError, sqlite3.Error) as exc:
+        typer.echo(f"Cannot evaluate gate: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    console = Console(markup=False)
+
+    if decision.blocked:
+        console.print("BLOCKED", style="bold red")
+        for case_id in decision.critical_regressions:
+            console.print(f"  {case_id} — critical regression")
+        raise typer.Exit(code=1)
+
+    console.print("ALLOWED — no critical regressions", style="bold green")
 
 
 def main() -> None:

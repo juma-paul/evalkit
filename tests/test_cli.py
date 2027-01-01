@@ -183,3 +183,19 @@ def test_diff_returns_json(invoice_db, candidate, regressions, improvements):
         "regressions": regressions,
         "improvements": improvements,
     }
+
+
+def test_gate_blocks_critical_regression(invoice_db):
+    result = runner.invoke(
+        app,
+        ["gate", "baseline", "candidate", "--db", str(invoice_db)],
+        color=False,
+    )
+
+    assert result.exit_code == 1, result.output
+
+    output = result.stdout.lower()
+
+    assert "blocked" in output
+    assert "critical regression" in output
+    assert "inv-17" in output
