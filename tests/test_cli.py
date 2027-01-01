@@ -3,7 +3,8 @@ import json
 from typer.testing import CliRunner
 
 from evalkit.cli import app
-from evalkit.store import load_run, open_db
+from evalkit.schema import Run
+from evalkit.store import load_run, open_db, save_run
 
 runner = CliRunner()
 
@@ -98,3 +99,32 @@ def test_list_shows_saved_runs_newest_first(tmp_path, duplicate_invoice):
     assert newer in result.stdout
     assert older in result.stdout
     assert result.stdout.index(newer) < result.stdout.index(older)
+
+
+def test_list_returns_json_newest_first(tmp_path):
+    db = tmp_path / "evalkit.db"
+
+    for run_id in ("older", "newer"):
+        run = Run(run_id=run_id, dataset_fingerprint="invoices", policy_version="v1")
+        save_run(db, run)
+
+    result = runner.invoke(app, ["list", "--db", str(db), "--json"])
+
+    assert result.exit_code == 0, result.output
+
+    runs = json.loads(result.stdout)
+
+    assert [run["run_id"] for run in runs] == ["newer", "older"]
+    assert all(run["saved_at"] for run in runs)
+
+
+def test_list_returns_empty_json_array_when_no_runs_exist(tmp_path):
+    db = tmp_path / "evalkit.db"
+
+    with open_db(db):
+        pass  # Create the tables without saving any runs.
+
+    result = runner.invoke(app, ["list", "--db", str(db), "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == []

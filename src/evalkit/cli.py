@@ -87,9 +87,18 @@ def list_command(
     db: Annotated[
         Path, typer.Option(exists=True, dir_okay=False, readable=True)
     ] = Path("evalkit.db"),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print saved runs as JSON.")
+    ] = False,
 ) -> None:
     """List saved runs, newest first."""
     runs = list_runs(db)
+    if json_output:
+        records = [
+            {"run_id": run_id, "saved_at": saved_at} for run_id, saved_at in runs
+        ]
+        typer.echo(json.dumps(records))
+        return
     if not runs:
         typer.echo("No saved runs.")
         return
