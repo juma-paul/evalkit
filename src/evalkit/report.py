@@ -6,6 +6,46 @@ from evalkit.schema import Run
 
 
 @dataclass
+class PassRate:
+    passed: int = 0
+    total: int = 0
+
+    def record(self, verdict: bool | None) -> None:
+        if verdict is None:
+            return
+
+        self.total += 1
+        if verdict:
+            self.passed += 1
+
+    @property
+    def rate(self) -> float | None:
+        return self.passed / self.total if self.total else None
+
+
+@dataclass
+class RunPassRates:
+    task: PassRate = field(default_factory=PassRate)
+    operational: PassRate = field(default_factory=PassRate)
+    overall: PassRate = field(default_factory=PassRate)
+
+
+def pass_rates(run: Run) -> RunPassRates:
+    rates = RunPassRates()
+
+    for result in run.results.values():
+        overall = result.overall_passed
+        if overall is None:
+            raise ValueError(f"Missing verdict for {result.case_id}")
+
+        rates.task.record(result.task_success)
+        rates.operational.record(result.operational_compliance)
+        rates.overall.record(overall)
+
+    return rates
+
+
+@dataclass
 class RunDiff:
     """Case IDs whose overall verdict changed, in baseline order."""
 
