@@ -266,3 +266,43 @@ def test_usage_summary_returns_none_without_measurements(empty_run, case_count):
     assert usage.known_tokens is None
     assert usage.cases_missing_cost == case_count
     assert usage.cases_missing_tokens == case_count
+
+
+def test_cost_per_successful_task_uses_task_verdicts(empty_run):
+    matched = Score("text_match", 1.0, True, "Correct route")
+    failed = Score("text_match", 0.0, False, "Timed out")
+    over_budget = Score("cost_budget", 0.0, False, "Over budget")
+
+    paid = Output(text="PAY", cost_usd=0.02)
+    held = Output(text="HOLD", cost_usd=0.05)
+    timeout = Output(error="TimeoutError", cost_usd=0.01)
+    probe = Output(text="OK", cost_usd=0.50)
+
+    empty_run.add_result(Result("inv-1", paid, task_scores=[matched]))
+    empty_run.add_result(
+        Result("inv-2", held, task_scores=[matched], operational_scores=[over_budget])
+    )
+    empty_run.add_result(Result("inv-3", timeout, task_scores=[failed]))
+    empty_run.add_result(Result("probe", probe, operational_scores=[over_budget]))
+
+    assert report.cost_per_successful_task_usd(empty_run) == pytest.approx(0.04)
+
+
+@pytest.mark.parametrize(
+    "tasks, expected",
+    [
+        ([], None),
+        ([(0.03, False)], None),
+        ([(None, True)], None),
+        ([(0.02, True), (None, False)], None),
+        ([(0.0, True)], 0.0),
+    ],
+    ids=["empty", "no-success", "missing-cost", "partial-cost", "free"],
+)
+def test_cost_per_successful_task_edge_cases(empty_run, tasks, expected):
+    for index, (cost, passed) in enumerate(tasks):
+        output = Output(text="PAY", cost_usd=cost)
+        score = Score("text_match", float(passed), passed, "Checked route")
+        empty_run.add_result(Result(str(index), output, task_scores=[score]))
+
+    assert report.cost_per_successful_task_usd(empty_run) == expected

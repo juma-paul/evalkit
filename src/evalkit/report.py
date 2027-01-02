@@ -125,6 +125,27 @@ def usage_summary(run: Run) -> UsageSummary:
     )
 
 
+def cost_per_successful_task_usd(run: Run) -> float | None:
+    """Include failed attempts in spend and count only successful tasks."""
+    costs: list[float] = []
+    successes = 0
+
+    for result in run.results.values():
+        task_success = result.task_success
+        if task_success is None:
+            continue
+
+        cost = result.output.cost_usd
+        if cost is None:
+            return None
+
+        costs.append(cost)
+        if task_success:
+            successes += 1
+
+    return fsum(costs) / successes if successes else None
+
+
 @dataclass
 class RunDiff:
     """Case IDs whose overall verdict changed, in baseline order."""
