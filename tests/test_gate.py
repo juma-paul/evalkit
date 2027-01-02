@@ -4,6 +4,7 @@ import pytest
 
 from evalkit.report import check_gate
 from evalkit.runner import evaluate
+from evalkit.schema import Output, Result, Run, Score
 
 
 @pytest.mark.parametrize(
@@ -34,3 +35,29 @@ def test_critical_regression_gate(invoice_pair, before, after, expected_ids):
 
     assert decision.critical_regressions == expected_ids
     assert decision.blocked is bool(expected_ids)
+
+
+@pytest.mark.parametrize(
+    "candidate_passes, expected_blocked",
+    [
+        pytest.param(47, False, id="drop-exactly-2-points"),
+        pytest.param(46, True, id="drop-4-points"),
+        pytest.param(50, False, id="improve-4-points"),
+    ],
+)
+def test_overall_pass_rate_gate(candidate_passes, expected_blocked):
+    def make_run(run_id, passes):
+        run = Run(run_id, "invoices", "v1")
+        for index in range(50):
+            passed = index < passes
+            output = Output(text="HOLD" if passed else "PAY")
+            score = Score("text_match", float(passed), passed, "Expected HOLD")
+            run.add_result(Result(f"inv-{index}", output, task_scores=[score]))
+        return run
+
+    baseline = make_run("baseline", 48)
+    candidate = make_run("candidate", candidate_passes)
+    decision = check_gate(baseline, candidate)
+
+    assert decision.critical_regressions == []
+    assert decision.blocked is expected_blocked

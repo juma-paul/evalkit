@@ -149,6 +149,7 @@ def invoice_db(tmp_path, invoice_pair):
 
     save_version("baseline", "HOLD")
     save_version("candidate", "PAY")
+    save_version("all-failed", "REVIEW")
     return db
 
 
@@ -220,6 +221,7 @@ def test_gate_returns_json(invoice_db, candidate, exit_code, blocked, critical_i
 
     assert decision["blocked"] is blocked
     assert decision["critical_regressions"] == critical_ids
+    assert decision["overall_drop_exceeds_limit"] is False
 
 
 def test_gate_json_reports_unknown_run_on_stderr(invoice_db):
@@ -230,3 +232,44 @@ def test_gate_json_reports_unknown_run_on_stderr(invoice_db):
     assert result.exit_code == 2
     assert result.stdout == ""
     assert "Unknown run ID" in result.stderr
+
+
+def test_gate_explains_overall_pass_rate_drop(invoice_db):
+    result = runner.invoke(
+        app, ["gate", "candidate", "all-failed", "--db", str(invoice_db)], color=False
+    )
+
+    assert result.exit_code == 1
+    output = result.stdout.lower()
+    assert "blocked" in output
+    assert "overall pass rate" in output
+    assert "2 percentage points" in output
+    assert "critical regression" not in output
+
+
+@pytest.mark.parametrize(
+    "before, critical_ids",
+    [
+        pytest.param("candidate", [], id="overall-only"),
+        pytest.param("baseline", ["inv-17"], id="both-reasons"),
+    ],
+)
+def test_gate_json_reports_overall_drop(invoice_db, before, critical_ids):
+    result = runner.invoke(
+        app, ["gate", before, "all-failed", "--db", str(invoice_db), "--json"]
+    )
+
+    assert result.exit_code == 1
+    decision = json.loads(result.stdout)
+    assert decision["blocked"] is True
+    assert decision["critical_regressions"] == critical_ids
+    assert decision["overall_drop_exceeds_limit"] is True
+
+
+def test_gate_prints_allowed_for_unchanged_run(invoice_db):
+    result = runner.invoke(
+        app, ["gate", "baseline", "baseline", "--db", str(invoice_db)], color=False
+    )
+
+    assert result.exit_code == 0
+    assert "ALLOWED" in result.stdout

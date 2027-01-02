@@ -188,23 +188,34 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
     return diff
 
 
+MAX_OVERALL_DROP_POINTS = 2
+
+
 @dataclass
 class GateDecision:
-    """Identify the critical cases responsible for blocking a release."""
+    """Record which release checks failed."""
 
     critical_regressions: list[str]
+    overall_drop_exceeds_limit: bool = False
 
     @property
     def blocked(self) -> bool:
-        return bool(self.critical_regressions)
+        return bool(self.critical_regressions) or self.overall_drop_exceeds_limit
 
 
 def check_gate(baseline: Run, candidate: Run) -> GateDecision:
-    """Block new failures on cases tagged critical in the baseline."""
+    """Block critical regressions or an excessive overall pass-rate drop."""
     diff = compare_runs(baseline, candidate)
     critical_ids = [
         case_id
         for case_id in diff.regressions
         if "critical" in baseline.results[case_id].tags
     ]
-    return GateDecision(critical_regressions=critical_ids)
+    # Compare counts directly so a drop exactly at the limit still passes.
+    net_loss = len(diff.regressions) - len(diff.improvements)
+    total = len(baseline.results)
+
+    return GateDecision(
+        critical_regressions=critical_ids,
+        overall_drop_exceeds_limit=net_loss * 100 > MAX_OVERALL_DROP_POINTS * total,
+    )
