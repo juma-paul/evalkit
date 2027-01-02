@@ -1,7 +1,7 @@
 """Compare saved verdicts and decide whether a critical regression blocks release."""
 
 from dataclasses import dataclass, field
-from math import ceil
+from math import ceil, fsum
 from statistics import fmean
 
 from evalkit.schema import Run
@@ -94,6 +94,35 @@ def latency_summary(run: Run) -> LatencySummary:
 
 def p95_latency_ms(run: Run) -> float | None:
     return latency_summary(run).p95_ms
+
+
+@dataclass(frozen=True)
+class UsageSummary:
+    known_cost_usd: float | None
+    known_tokens: int | None
+    cases_missing_cost: int
+    cases_missing_tokens: int
+
+
+def usage_summary(run: Run) -> UsageSummary:
+    """Sum reported usage, including billed failures. Zero is a measurement."""
+    costs: list[float] = []
+    tokens: list[int] = []
+
+    for result in run.results.values():
+        output = result.output
+        if output.cost_usd is not None:
+            costs.append(output.cost_usd)
+        if output.tokens is not None:
+            tokens.append(output.tokens)
+
+    total = len(run.results)
+    return UsageSummary(
+        known_cost_usd=fsum(costs) if costs else None,
+        known_tokens=sum(tokens) if tokens else None,
+        cases_missing_cost=total - len(costs),
+        cases_missing_tokens=total - len(tokens),
+    )
 
 
 @dataclass

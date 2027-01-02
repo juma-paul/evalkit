@@ -226,3 +226,43 @@ def test_latency_summary_includes_timeouts_and_skips_missing_timings(empty_run):
         p99_ms=3000,
         p99_9_ms=3000,
     )
+
+
+def test_usage_summary_counts_billed_failures(empty_run):
+    paid = Output(text="PAY", cost_usd=0.02, tokens=120)
+    failed = Output(error="TimeoutError", cost_usd=0.01, tokens=30)
+    empty_run.add_result(Result("inv-1", paid))
+    empty_run.add_result(Result("inv-2", failed))
+
+    usage = report.usage_summary(empty_run)
+
+    assert usage.known_cost_usd == pytest.approx(0.03)
+    assert usage.known_tokens == 150
+    assert usage.cases_missing_cost == 0
+    assert usage.cases_missing_tokens == 0
+
+
+def test_usage_summary_tracks_cost_and_tokens_independently(empty_run):
+    empty_run.add_result(Result("inv-1", Output(text="PAY", cost_usd=0.0)))
+    empty_run.add_result(Result("inv-2", Output(text="HOLD", tokens=0)))
+    empty_run.add_result(Result("inv-3", Output(text="PAY", tokens=40)))
+
+    usage = report.usage_summary(empty_run)
+
+    assert usage.known_cost_usd == 0.0
+    assert usage.known_tokens == 40
+    assert usage.cases_missing_cost == 2
+    assert usage.cases_missing_tokens == 1
+
+
+@pytest.mark.parametrize("case_count", [0, 2], ids=["empty", "all-missing"])
+def test_usage_summary_returns_none_without_measurements(empty_run, case_count):
+    for index in range(case_count):
+        empty_run.add_result(Result(str(index), Output(text="HOLD")))
+
+    usage = report.usage_summary(empty_run)
+
+    assert usage.known_cost_usd is None
+    assert usage.known_tokens is None
+    assert usage.cases_missing_cost == case_count
+    assert usage.cases_missing_tokens == case_count
