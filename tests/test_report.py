@@ -166,3 +166,63 @@ def test_p95_latency_uses_nearest_rank(empty_run):
         empty_run.add_result(result)
 
     assert report.p95_latency_ms(empty_run) == 2000
+
+
+def test_latency_summary_reports_all_percentiles(empty_run):
+    # After sorting, each rank equals its latency in milliseconds.
+    for ms in range(1000, 0, -1):
+        empty_run.add_result(Result(f"inv-{ms}", Output(text="HOLD", latency_ms=ms)))
+
+    assert report.latency_summary(empty_run) == report.LatencySummary(
+        measured=1000,
+        missing=0,
+        mean_ms=500.5,
+        p50_ms=500,
+        p90_ms=900,
+        p95_ms=950,
+        p99_ms=990,
+        p99_9_ms=999,
+    )
+
+
+@pytest.mark.parametrize(
+    "latencies, measured, missing, expected",
+    [
+        ([], 0, 0, None),
+        ([None, None], 0, 2, None),
+        ([0.0], 1, 0, 0.0),
+        ([12.5], 1, 0, 12.5),
+    ],
+    ids=["empty", "all-missing", "zero", "single"],
+)
+def test_latency_summary_with_at_most_one_timing(
+    empty_run, latencies, measured, missing, expected
+):
+    for index, ms in enumerate(latencies):
+        empty_run.add_result(Result(str(index), Output(text="HOLD", latency_ms=ms)))
+
+    summary = report.latency_summary(empty_run)
+
+    assert summary.measured == measured
+    assert summary.missing == missing
+    assert summary.mean_ms == expected
+    assert summary.p50_ms == summary.p90_ms == summary.p95_ms == expected
+    assert summary.p99_ms == summary.p99_9_ms == expected
+    assert report.p95_latency_ms(empty_run) == expected
+
+
+def test_latency_summary_includes_timeouts_and_skips_missing_timings(empty_run):
+    empty_run.add_result(Result("fast", Output(text="PAY", latency_ms=100)))
+    empty_run.add_result(Result("unknown", Output(text="HOLD")))
+    empty_run.add_result(Result("slow", Output(error="TimeoutError", latency_ms=3000)))
+
+    assert report.latency_summary(empty_run) == report.LatencySummary(
+        measured=2,
+        missing=1,
+        mean_ms=1550,
+        p50_ms=100,
+        p90_ms=3000,
+        p95_ms=3000,
+        p99_ms=3000,
+        p99_9_ms=3000,
+    )
