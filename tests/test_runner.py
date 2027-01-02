@@ -157,3 +157,17 @@ def test_evaluate_continues_after_timeout():
     assert run.results["inv-1"].output.error == "TimeoutError"
     assert run.results["inv-1"].overall_passed is False
     assert run.results["inv-2"].overall_passed is True
+
+
+@pytest.mark.parametrize(
+    "grader, field",
+    [("latency_budget", "max_latency_ms"), ("cost_budget", "max_cost_usd")],
+)
+def test_missing_budget_limit_prevents_call(grader, field):
+    case = Case(id="inv-17", input={"document": "duplicate.pdf"}, graders=[grader])
+
+    def router(payload):
+        pytest.fail("The router should never be called")
+
+    with pytest.raises(ValueError, match=field):
+        run_batch([case], router, required_text="document")
