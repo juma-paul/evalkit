@@ -225,3 +225,26 @@ def test_contains_rejects_invalid_mode(mode):
 
     with pytest.raises(ValidationError, match="mode"):
         grade(case, Output(text="See [TICKET-42]"))
+
+
+@pytest.mark.parametrize(
+    "grader, output, passed",
+    [
+        ("latency_budget", Output(text="HOLD", latency_ms=2000), True),
+        ("latency_budget", Output(text="HOLD", latency_ms=2001), False),
+    ],
+    ids=["latency-at-limit", "latency-over"],
+)
+def test_budget_limits_are_inclusive(grader, output, passed):
+    case = Case(
+        id="inv-17",
+        input={"document": "duplicate.pdf"},
+        graders=[grader],
+        budget={"max_latency_ms": 2000},
+    )
+
+    grade = build_default_registry().resolve(grader)
+    score = grade(case, output)
+
+    assert score.grader == grader
+    assert score.passed is passed

@@ -91,10 +91,36 @@ def contains(case: Case, output: Output) -> Score:
     )
 
 
+def _latency_limit(case: Case) -> float:
+    limit = case.budget.max_latency_ms
+    if limit is None:
+        raise ValueError("latency_budget requires budget.max_latency_ms")
+    return limit
+
+
+def _budget_score(grader: str, actual: float | None, limit: float, unit: str) -> Score:
+    if actual is None:
+        return Score(grader, 0.0, False, "Missing measurement")
+
+    passed = actual <= limit
+    reason = f"Measured {actual} {unit}, limit {limit} {unit}"
+    return Score(grader, float(passed), passed, reason)
+
+
+def latency_budget(case: Case, output: Output) -> Score:
+    return _budget_score(
+        "latency_budget", output.latency_ms, _latency_limit(case), "ms"
+    )
+
+
 def build_default_registry() -> GraderRegistry:
     """Build a fresh registry so custom registrations stay local to one caller."""
     registry = GraderRegistry()
     # Use the same option and answer-key checks during validation and grading.
     registry.register("text_match", text_match, validate=_prepare_text_match)
     registry.register("contains", contains, validate=_prepare_contains)
+
+    registry.register(
+        "latency_budget", latency_budget, validate=_latency_limit, operational=True
+    )
     return registry
