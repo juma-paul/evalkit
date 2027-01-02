@@ -267,3 +267,18 @@ def test_missing_measurement_fails_budget(grader):
     assert score.passed is False
     assert score.value == 0.0
     assert score.reason == "Missing measurement"
+
+
+def test_zero_cost_passes_zero_budget():
+    case = Case(
+        id="inv-17",
+        input={},
+        graders=["cost_budget"],
+        budget={"max_cost_usd": 0.0},
+    )
+
+    grade = build_default_registry().resolve("cost_budget")
+    score = grade(case, Output(text="HOLD", cost_usd=0.0))
+
+    assert score.passed is True
+    assert score.value == 1.0
