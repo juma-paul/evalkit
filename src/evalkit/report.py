@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+from fractions import Fraction
 from math import ceil, fsum
 from statistics import fmean
 
@@ -127,8 +128,13 @@ def usage_summary(run: Run) -> UsageSummary:
 
 
 def cost_per_successful_task_usd(run: Run) -> float | None:
+    cost = _task_cost_ratio(run)
+    return float(cost) if cost is not None else None
+
+
+def _task_cost_ratio(run: Run) -> Fraction | None:
     """Include failed attempts in spend and count only successful tasks."""
-    costs: list[float] = []
+    total = Fraction(0)
     successes = 0
 
     for result in run.results.values():
@@ -140,11 +146,11 @@ def cost_per_successful_task_usd(run: Run) -> float | None:
         if cost is None:
             return None
 
-        costs.append(cost)
+        total += Fraction(str(cost))
         if task_success:
             successes += 1
 
-    return fsum(costs) / successes if successes else None
+    return total / successes if successes else None
 
 
 @dataclass
@@ -191,6 +197,7 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
 
 MAX_OVERALL_DROP_POINTS = 2
 MAX_TAG_DROP_POINTS = 5
+MAX_COST_INCREASE_PERCENT = 15
 
 
 @dataclass
@@ -200,6 +207,7 @@ class GateDecision:
     critical_regressions: list[str]
     overall_drop_exceeds_limit: bool = False
     tags_exceeding_drop_limit: list[str] = field(default_factory=list)
+    cost_increase_exceeds_limit: bool | None = None
 
     @property
     def blocked(self) -> bool:
@@ -207,6 +215,7 @@ class GateDecision:
             self.critical_regressions
             or self.overall_drop_exceeds_limit
             or self.tags_exceeding_drop_limit
+            or self.cost_increase_exceeds_limit
         )
 
 
@@ -227,8 +236,10 @@ def _tags_exceeding_drop_limit(baseline: Run, diff: RunDiff) -> list[str]:
     )
 
 
-def check_gate(baseline: Run, candidate: Run) -> GateDecision:
-    """Check critical regressions and overall and per-tag pass rates."""
+def check_gate(
+    baseline: Run, candidate: Run, *, check_cost: bool = False
+) -> GateDecision:
+    """Check critical regressions, pass rates and optionally cost per success."""
     diff = compare_runs(baseline, candidate)
     critical_ids = [
         case_id
@@ -243,4 +254,19 @@ def check_gate(baseline: Run, candidate: Run) -> GateDecision:
         critical_regressions=critical_ids,
         overall_drop_exceeds_limit=net_loss * 100 > MAX_OVERALL_DROP_POINTS * total,
         tags_exceeding_drop_limit=_tags_exceeding_drop_limit(baseline, diff),
+        cost_increase_exceeds_limit=(
+            _cost_increase_exceeds_limit(baseline, candidate) if check_cost else None
+        ),
     )
+
+
+def _cost_increase_exceeds_limit(baseline: Run, candidate: Run) -> bool:
+    before = _task_cost_ratio(baseline)
+    after = _task_cost_ratio(candidate)
+
+    if before is None or after is None:
+        raise ValueError("Both runs need complete task costs and a successful task")
+    if before == 0:
+        raise ValueError("Baseline cost per successful task must be positive")
+
+    return after * 100 > before * (100 + MAX_COST_INCREASE_PERCENT)
