@@ -61,3 +61,34 @@ def test_overall_pass_rate_gate(candidate_passes, expected_blocked):
 
     assert decision.critical_regressions == []
     assert decision.blocked is expected_blocked
+
+
+@pytest.mark.parametrize(
+    "scanned, digital, expected_tags",
+    [
+        pytest.param(17, 19, [], id="allow-exactly-5-points"),
+        pytest.param(16, 20, ["scanned"], id="block-scanned-drop"),
+        pytest.param(20, 16, ["digital"], id="block-digital-drop"),
+    ],
+)
+def test_tag_pass_rate_gate(scanned, digital, expected_tags):
+    def make_run(run_id, counts):
+        run = Run(run_id, "invoices", "v1")
+        for tag, passes in counts.items():
+            for index in range(20):
+                passed = index < passes
+                output = Output(text="HOLD" if passed else "PAY")
+                score = Score("text_match", float(passed), passed, "Expected HOLD")
+                run.add_result(
+                    Result(f"{tag}-{index}", output, task_scores=[score], tags=[tag])
+                )
+        return run
+
+    baseline = make_run("baseline", {"scanned": 18, "digital": 18})
+    candidate = make_run("candidate", {"scanned": scanned, "digital": digital})
+    decision = check_gate(baseline, candidate)
+
+    assert decision.critical_regressions == []
+    assert decision.overall_drop_exceeds_limit is False
+    assert decision.tags_exceeding_drop_limit == expected_tags
+    assert decision.blocked is bool(expected_tags)

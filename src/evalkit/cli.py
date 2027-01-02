@@ -9,7 +9,12 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from evalkit.report import MAX_OVERALL_DROP_POINTS, check_gate, compare_runs
+from evalkit.report import (
+    MAX_OVERALL_DROP_POINTS,
+    MAX_TAG_DROP_POINTS,
+    check_gate,
+    compare_runs,
+)
 from evalkit.runner import evaluate
 from evalkit.schema import fingerprint_dataset, load_dataset
 from evalkit.store import list_runs, load_run, save_run
@@ -171,7 +176,7 @@ def gate(
         bool, typer.Option("--json", help="Print the gate decision as JSON.")
     ] = False,
 ) -> None:
-    """Block releases for critical regressions or excessive overall pass rate drops."""
+    """Check critical regressions and pass rate drops overall and by tag."""
     try:
         before = load_run(db, baseline)
         after = load_run(db, candidate)
@@ -184,6 +189,7 @@ def gate(
             "blocked": decision.blocked,
             "critical_regressions": decision.critical_regressions,
             "overall_drop_exceeds_limit": decision.overall_drop_exceeds_limit,
+            "tags_exceeding_drop_limit": decision.tags_exceeding_drop_limit,
         }
         typer.echo(json.dumps(summary))
         raise typer.Exit(code=1 if decision.blocked else 0)
@@ -198,6 +204,12 @@ def gate(
             console.print(
                 "  Overall pass rate dropped by more than "
                 f"{MAX_OVERALL_DROP_POINTS} percentage points"
+            )
+
+        for tag in decision.tags_exceeding_drop_limit:
+            console.print(
+                f"  {tag} — pass rate dropped by more than "
+                f"{MAX_TAG_DROP_POINTS} percentage points"
             )
 
         raise typer.Exit(code=1)

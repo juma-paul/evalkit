@@ -134,6 +134,18 @@ def test_list_returns_empty_json_array_when_no_runs_exist(tmp_path):
 
 @pytest.fixture
 def invoice_db(tmp_path, invoice_pair):
+    return _save_invoice_runs(tmp_path, invoice_pair)
+
+
+@pytest.fixture
+def tagged_invoice_db(tmp_path, invoice_pair):
+    duplicate, valid = invoice_pair
+    duplicate.tags = ["scanned", "international"]
+    valid.tags = ["digital"]
+    return _save_invoice_runs(tmp_path, invoice_pair)
+
+
+def _save_invoice_runs(tmp_path, invoice_pair):
     db = tmp_path / "evalkit.db"
 
     def save_version(run_id, route):
@@ -273,3 +285,41 @@ def test_gate_prints_allowed_for_unchanged_run(invoice_db):
 
     assert result.exit_code == 0
     assert "ALLOWED" in result.stdout
+
+
+def test_gate_names_blocking_tags(tagged_invoice_db):
+    result = runner.invoke(
+        app,
+        ["gate", "baseline", "candidate", "--db", str(tagged_invoice_db)],
+        color=False,
+    )
+
+    assert result.exit_code == 1
+    output = result.stdout.lower()
+    assert "blocked" in output
+    assert "scanned" in output
+    assert "international" in output
+    assert "digital" not in output
+    assert "5 percentage points" in output
+
+
+@pytest.mark.parametrize(
+    "candidate, exit_code, expected_tags",
+    [
+        ("candidate", 1, ["international", "scanned"]),
+        ("baseline", 0, []),
+    ],
+)
+def test_gate_json_lists_blocking_tags(
+    tagged_invoice_db, candidate, exit_code, expected_tags
+):
+    result = runner.invoke(
+        app, ["gate", "baseline", candidate, "--db", str(tagged_invoice_db), "--json"]
+    )
+
+    assert result.exit_code == exit_code
+    decision = json.loads(result.stdout)
+    assert decision["blocked"] is bool(expected_tags)
+    assert decision["critical_regressions"] == []
+    assert decision["overall_drop_exceeds_limit"] is False
+    assert decision["tags_exceeding_drop_limit"] == expected_tags

@@ -1,5 +1,6 @@
 """Compare saved verdicts and decide whether a critical regression blocks release."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from math import ceil, fsum
 from statistics import fmean
@@ -189,6 +190,7 @@ def compare_runs(baseline: Run, candidate: Run) -> RunDiff:
 
 
 MAX_OVERALL_DROP_POINTS = 2
+MAX_TAG_DROP_POINTS = 5
 
 
 @dataclass
@@ -197,14 +199,36 @@ class GateDecision:
 
     critical_regressions: list[str]
     overall_drop_exceeds_limit: bool = False
+    tags_exceeding_drop_limit: list[str] = field(default_factory=list)
 
     @property
     def blocked(self) -> bool:
-        return bool(self.critical_regressions) or self.overall_drop_exceeds_limit
+        return bool(
+            self.critical_regressions
+            or self.overall_drop_exceeds_limit
+            or self.tags_exceeding_drop_limit
+        )
+
+
+def _tags_exceeding_drop_limit(baseline: Run, diff: RunDiff) -> list[str]:
+    """Use baseline tags for both runs and count each case once per tag."""
+    by_tag = pass_rates(baseline).by_tag
+    net_losses: Counter[str] = Counter()
+
+    for case_id in diff.regressions:
+        net_losses.update(set(baseline.results[case_id].tags))
+    for case_id in diff.improvements:
+        net_losses.subtract(set(baseline.results[case_id].tags))
+
+    return sorted(
+        tag
+        for tag, rate in by_tag.items()
+        if net_losses[tag] * 100 > MAX_TAG_DROP_POINTS * rate.total
+    )
 
 
 def check_gate(baseline: Run, candidate: Run) -> GateDecision:
-    """Block critical regressions or an excessive overall pass-rate drop."""
+    """Check critical regressions and overall and per-tag pass rates."""
     diff = compare_runs(baseline, candidate)
     critical_ids = [
         case_id
@@ -218,4 +242,5 @@ def check_gate(baseline: Run, candidate: Run) -> GateDecision:
     return GateDecision(
         critical_regressions=critical_ids,
         overall_drop_exceeds_limit=net_loss * 100 > MAX_OVERALL_DROP_POINTS * total,
+        tags_exceeding_drop_limit=_tags_exceeding_drop_limit(baseline, diff),
     )
