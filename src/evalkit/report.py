@@ -1,6 +1,8 @@
 """Compare saved verdicts and decide whether a critical regression blocks release."""
 
 from dataclasses import dataclass, field
+from math import ceil
+from statistics import fmean
 
 from evalkit.schema import Run
 
@@ -49,6 +51,49 @@ def pass_rates(run: Run) -> RunPassRates:
             rates.by_tag[tag].record(overall)
 
     return rates
+
+
+@dataclass(frozen=True)
+class LatencySummary:
+    measured: int
+    missing: int
+    mean_ms: float | None
+    p50_ms: float | None
+    p90_ms: float | None
+    p95_ms: float | None
+    p99_ms: float | None
+    p99_9_ms: float | None
+
+
+def latency_summary(run: Run) -> LatencySummary:
+    values = sorted(
+        result.output.latency_ms
+        for result in run.results.values()
+        if result.output.latency_ms is not None
+    )
+    count = len(values)
+
+    def percentile(fraction: float) -> float | None:
+        if not values:
+            return None
+
+        rank = ceil(fraction * count)
+        return values[rank - 1]
+
+    return LatencySummary(
+        measured=count,
+        missing=len(run.results) - count,
+        mean_ms=fmean(values) if values else None,
+        p50_ms=percentile(0.50),
+        p90_ms=percentile(0.90),
+        p95_ms=percentile(0.95),
+        p99_ms=percentile(0.99),
+        p99_9_ms=percentile(0.999),
+    )
+
+
+def p95_latency_ms(run: Run) -> float | None:
+    return latency_summary(run).p95_ms
 
 
 @dataclass

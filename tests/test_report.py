@@ -151,3 +151,18 @@ def test_tags_do_not_distort_pass_rates(invoice_pair, failed_tags, tag_total):
 
     assert rates.overall == report.PassRate(passed=1, total=2)
     assert rates.by_tag == {"invoices": report.PassRate(passed=1, total=tag_total)}
+
+
+def test_p95_latency_uses_nearest_rank(empty_run):
+    # Slowest first so the calculation must handle unsorted measurements.
+    latencies = [5000] * 5 + [2000] + [100] * 94
+
+    for index, latency_ms in enumerate(latencies, start=1):
+        result = Result(
+            case_id=f"inv-{index}",
+            output=Output(text="HOLD", latency_ms=latency_ms),
+            task_scores=[Score("text_match", 1.0, True, "Matched")],
+        )
+        empty_run.add_result(result)
+
+    assert report.p95_latency_ms(empty_run) == 2000
