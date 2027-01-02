@@ -98,6 +98,13 @@ def _latency_limit(case: Case) -> float:
     return limit
 
 
+def _cost_limit(case: Case) -> float:
+    limit = case.budget.max_cost_usd
+    if limit is None:
+        raise ValueError("cost_budget requires budget.max_cost_usd")
+    return limit
+
+
 def _budget_score(grader: str, actual: float | None, limit: float, unit: str) -> Score:
     if actual is None:
         return Score(grader, 0.0, False, "Missing measurement")
@@ -113,6 +120,10 @@ def latency_budget(case: Case, output: Output) -> Score:
     )
 
 
+def cost_budget(case: Case, output: Output) -> Score:
+    return _budget_score("cost_budget", output.cost_usd, _cost_limit(case), "USD")
+
+
 def build_default_registry() -> GraderRegistry:
     """Build a fresh registry so custom registrations stay local to one caller."""
     registry = GraderRegistry()
@@ -122,5 +133,8 @@ def build_default_registry() -> GraderRegistry:
 
     registry.register(
         "latency_budget", latency_budget, validate=_latency_limit, operational=True
+    )
+    registry.register(
+        "cost_budget", cost_budget, validate=_cost_limit, operational=True
     )
     return registry

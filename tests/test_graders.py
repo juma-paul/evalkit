@@ -232,15 +232,17 @@ def test_contains_rejects_invalid_mode(mode):
     [
         ("latency_budget", Output(text="HOLD", latency_ms=2000), True),
         ("latency_budget", Output(text="HOLD", latency_ms=2001), False),
+        ("cost_budget", Output(text="HOLD", cost_usd=0.02), True),
+        ("cost_budget", Output(text="HOLD", cost_usd=0.021), False),
     ],
-    ids=["latency-at-limit", "latency-over"],
+    ids=["latency-at-limit", "latency-over", "cost-at-limit", "cost-over"],
 )
 def test_budget_limits_are_inclusive(grader, output, passed):
     case = Case(
         id="inv-17",
         input={"document": "duplicate.pdf"},
         graders=[grader],
-        budget={"max_latency_ms": 2000},
+        budget={"max_latency_ms": 2000, "max_cost_usd": 0.02},
     )
 
     grade = build_default_registry().resolve(grader)
