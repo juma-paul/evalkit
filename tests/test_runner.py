@@ -1,5 +1,6 @@
 import pytest
 
+from evalkit import sut
 from evalkit.runner import evaluate, run_batch
 from evalkit.schema import Case, Score
 
@@ -171,3 +172,28 @@ def test_missing_budget_limit_prevents_call(grader, field):
 
     with pytest.raises(ValueError, match=field):
         run_batch([case], router, required_text="document")
+
+
+def test_evaluate_correct_but_slow_invoice(monkeypatch, duplicate_invoice):
+    duplicate_invoice.graders.append("latency_budget")
+    duplicate_invoice.budget.max_latency_ms = 2000
+
+    # Simulate a call starting at 10 seconds and ending at 13.
+    ticks = iter([10.0, 13.0])
+    monkeypatch.setattr(sut, "perf_counter", lambda: next(ticks))
+
+    run = evaluate(
+        [duplicate_invoice],
+        lambda payload: "HOLD",
+        run_id="slow-router",
+        dataset_fingerprint="invoices",
+        policy_version="v1",
+        required_text="document",
+    )
+
+    result = run.results[duplicate_invoice.id]
+
+    assert result.output.latency_ms == 3000
+    assert result.task_success is True
+    assert result.operational_compliance is False
+    assert result.overall_passed is False
