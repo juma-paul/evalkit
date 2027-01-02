@@ -99,3 +99,55 @@ def test_pass_rates_reject_missing_overall_verdict(empty_run):
 
     with pytest.raises(ValueError, match="Missing verdict for inv-17"):
         report.pass_rates(empty_run)
+
+
+def test_pass_rates_count_each_invoice_once_per_tag(invoice_pair):
+    duplicate, valid = invoice_pair
+    duplicate.tags = ["invoices", "critical"]
+    valid.tags = ["invoices", "standard"]
+
+    run = evaluate(
+        invoice_pair,
+        lambda payload: "PAY",
+        run_id="tag-check",
+        dataset_fingerprint="invoices",
+        policy_version="v1",
+        required_text="document",
+    )
+
+    rates = report.pass_rates(run)
+
+    assert rates.overall == report.PassRate(passed=1, total=2)
+    assert rates.by_tag == {
+        "invoices": report.PassRate(passed=1, total=2),
+        "critical": report.PassRate(passed=0, total=1),
+        "standard": report.PassRate(passed=1, total=1),
+    }
+
+
+@pytest.mark.parametrize(
+    "failed_tags, tag_total",
+    [
+        (["invoices", "invoices"], 2),
+        ([], 1),
+    ],
+    ids=["duplicate-tag", "untagged"],
+)
+def test_tags_do_not_distort_pass_rates(invoice_pair, failed_tags, tag_total):
+    duplicate, valid = invoice_pair
+    duplicate.tags = failed_tags
+    valid.tags = ["invoices"]
+
+    run = evaluate(
+        invoice_pair,
+        lambda payload: "PAY",
+        run_id="tag-edge-cases",
+        dataset_fingerprint="invoices",
+        policy_version="v1",
+        required_text="document",
+    )
+
+    rates = report.pass_rates(run)
+
+    assert rates.overall == report.PassRate(passed=1, total=2)
+    assert rates.by_tag == {"invoices": report.PassRate(passed=1, total=tag_total)}

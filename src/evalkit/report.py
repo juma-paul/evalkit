@@ -28,6 +28,7 @@ class RunPassRates:
     task: PassRate = field(default_factory=PassRate)
     operational: PassRate = field(default_factory=PassRate)
     overall: PassRate = field(default_factory=PassRate)
+    by_tag: dict[str, PassRate] = field(default_factory=dict)
 
 
 def pass_rates(run: Run) -> RunPassRates:
@@ -41,6 +42,11 @@ def pass_rates(run: Run) -> RunPassRates:
         rates.task.record(result.task_success)
         rates.operational.record(result.operational_compliance)
         rates.overall.record(overall)
+
+        for tag in dict.fromkeys(result.tags):
+            if tag not in rates.by_tag:
+                rates.by_tag[tag] = PassRate()
+            rates.by_tag[tag].record(overall)
 
     return rates
 
