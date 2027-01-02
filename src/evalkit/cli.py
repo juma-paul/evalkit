@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from evalkit.report import (
+    MAX_COST_INCREASE_PERCENT,
     MAX_OVERALL_DROP_POINTS,
     MAX_TAG_DROP_POINTS,
     check_gate,
@@ -175,12 +176,22 @@ def gate(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print the gate decision as JSON.")
     ] = False,
+    check_cost: Annotated[
+        bool,
+        typer.Option(
+            "--check-cost",
+            help=(
+                "Block if cost per successful task rises by more than "
+                f"{MAX_COST_INCREASE_PERCENT}%."
+            ),
+        ),
+    ] = False,
 ) -> None:
-    """Check critical regressions and pass rate drops overall and by tag."""
+    """Check critical regressions, pass rates and optionally cost per success."""
     try:
         before = load_run(db, baseline)
         after = load_run(db, candidate)
-        decision = check_gate(before, after)
+        decision = check_gate(before, after, check_cost=check_cost)
     except (KeyError, ValueError, sqlite3.Error) as exc:
         typer.echo(f"Cannot evaluate gate: {exc}", err=True)
         raise typer.Exit(code=2) from exc
@@ -190,6 +201,7 @@ def gate(
             "critical_regressions": decision.critical_regressions,
             "overall_drop_exceeds_limit": decision.overall_drop_exceeds_limit,
             "tags_exceeding_drop_limit": decision.tags_exceeding_drop_limit,
+            "cost_increase_exceeds_limit": decision.cost_increase_exceeds_limit,
         }
         typer.echo(json.dumps(summary))
         raise typer.Exit(code=1 if decision.blocked else 0)
@@ -210,6 +222,12 @@ def gate(
             console.print(
                 f"  {tag} — pass rate dropped by more than "
                 f"{MAX_TAG_DROP_POINTS} percentage points"
+            )
+
+        if decision.cost_increase_exceeds_limit:
+            console.print(
+                "  Cost per successful task increased by more than "
+                f"{MAX_COST_INCREASE_PERCENT}%"
             )
 
         raise typer.Exit(code=1)

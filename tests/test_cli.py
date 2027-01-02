@@ -5,7 +5,7 @@ from typer.testing import CliRunner
 
 from evalkit.cli import app
 from evalkit.runner import evaluate
-from evalkit.schema import Run
+from evalkit.schema import Output, Run
 from evalkit.store import load_run, open_db, save_run
 
 runner = CliRunner()
@@ -162,6 +162,9 @@ def _save_invoice_runs(tmp_path, invoice_pair):
     save_version("baseline", "HOLD")
     save_version("candidate", "PAY")
     save_version("all-failed", "REVIEW")
+    save_version("base-cost", Output(text="HOLD", cost_usd=0.50))
+    save_version("at-limit", Output(text="HOLD", cost_usd=0.575))
+    save_version("over-limit", Output(text="HOLD", cost_usd=0.58))
     return db
 
 
@@ -323,3 +326,46 @@ def test_gate_json_lists_blocking_tags(
     assert decision["critical_regressions"] == []
     assert decision["overall_drop_exceeds_limit"] is False
     assert decision["tags_exceeding_drop_limit"] == expected_tags
+
+
+def test_gate_explains_cost_increase(invoice_db):
+    result = runner.invoke(
+        app,
+        ["gate", "base-cost", "over-limit", "--db", str(invoice_db), "--check-cost"],
+        color=False,
+    )
+
+    assert result.exit_code == 1
+    output = result.stdout.lower()
+    assert "blocked" in output
+    assert "cost per successful task" in output
+    assert "15%" in output
+
+
+@pytest.mark.parametrize(
+    "candidate, flags, exit_code, expected",
+    [
+        pytest.param("over-limit", [], 0, None, id="disabled"),
+        pytest.param("at-limit", ["--check-cost"], 0, False, id="allowed"),
+        pytest.param("over-limit", ["--check-cost"], 1, True, id="blocked"),
+    ],
+)
+def test_gate_cost_json(invoice_db, candidate, flags, exit_code, expected):
+    result = runner.invoke(
+        app,
+        ["gate", "base-cost", candidate, "--db", str(invoice_db), "--json", *flags],
+    )
+
+    assert result.exit_code == exit_code
+    decision = json.loads(result.stdout)
+    assert decision["blocked"] is (exit_code == 1)
+    assert decision["cost_increase_exceeds_limit"] is expected
+
+
+def test_gate_rejects_missing_cost(invoice_db):
+    args = ["gate", "baseline", "baseline", "--db", str(invoice_db)]
+    result = runner.invoke(app, [*args, "--check-cost", "--json"])
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "complete task costs" in result.stderr.lower()
