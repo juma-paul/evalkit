@@ -250,3 +250,20 @@ def test_budget_limits_are_inclusive(grader, output, passed):
 
     assert score.grader == grader
     assert score.passed is passed
+
+
+@pytest.mark.parametrize("grader", ["latency_budget", "cost_budget"])
+def test_missing_measurement_fails_budget(grader):
+    case = Case(
+        id="inv-17",
+        input={},
+        graders=[grader],
+        budget={"max_latency_ms": 2000, "max_cost_usd": 0.02},
+    )
+
+    grade = build_default_registry().resolve(grader)
+    score = grade(case, Output(text="HOLD"))
+
+    assert score.passed is False
+    assert score.value == 0.0
+    assert score.reason == "Missing measurement"
