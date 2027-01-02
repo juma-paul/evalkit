@@ -14,6 +14,7 @@ type CaseValidator = Callable[[Case], object]
 class _Registration:
     grade: Grader
     validate: CaseValidator | None
+    operational: bool
 
 
 class GraderRegistry:
@@ -23,7 +24,12 @@ class GraderRegistry:
         self._registrations: dict[str, _Registration] = {}
 
     def register(
-        self, name: str, grader: Grader, *, validate: CaseValidator | None = None
+        self,
+        name: str,
+        grader: Grader,
+        *,
+        validate: CaseValidator | None = None,
+        operational: bool = False,
     ) -> None:
         """Register once so a later plugin cannot silently change the grading rules."""
         key = normalize_grader_name(name)
@@ -34,7 +40,7 @@ class GraderRegistry:
         if validate is not None and not callable(validate):
             raise TypeError("validate must be callable")
 
-        self._registrations[key] = _Registration(grader, validate)
+        self._registrations[key] = _Registration(grader, validate, operational)
 
     def _lookup(self, name: str) -> _Registration:
         key = normalize_grader_name(name)
@@ -45,6 +51,9 @@ class GraderRegistry:
     def resolve(self, name: str) -> Grader:
         """Return the callable for a registered grader or raise KeyError."""
         return self._lookup(name).grade
+
+    def is_operational(self, name: str) -> bool:
+        return self._lookup(name).operational
 
     def validate_case(self, case: Case) -> None:
         """Check availability and grader-specific requirements without scoring."""

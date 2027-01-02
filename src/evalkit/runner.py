@@ -48,7 +48,12 @@ def _grade_case(case: Case, output: Output, registry: GraderRegistry) -> Result:
     result = Result(case_id=case.id, output=output, tags=case.tags.copy())
     for name in case.graders:
         grade = registry.resolve(name)
-        result.task_scores.append(grade(case, output))
+        score = grade(case, output)
+
+        if registry.is_operational(name):
+            result.operational_scores.append(score)
+        else:
+            result.task_scores.append(score)
     return result
 
 
